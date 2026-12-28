@@ -14,6 +14,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import me.vwave.onefinder.protocol.Endpoint
 import me.vwave.onefinder.protocol.Notification
 import me.vwave.onefinder.protocol.ProtocolException
@@ -29,13 +30,16 @@ class LinkLostException(val status: Int) : IOException("Bluetooth link lost (sta
 
 /**
  * One GATT connection as suspending calls. Android allows a single GATT operation at a time, so
- * [mutex] queues them. Any disconnect fails the running operation and closes [notifications].
+ * [mutex] queues them. Any disconnect fails the running operation and closes [notifications], and
+ * so does an operation Android never reports back on, because its late answer could be mistaken for
+ * the next one's.
  */
 @SuppressLint("MissingPermission") // TrackerController checks BLUETOOTH_CONNECT before opening a link.
 class GattLink private constructor() : BluetoothGattCallback(), TrackerLink {
     override val notifications = Channel<Notification>(Channel.UNLIMITED)
 
     private lateinit var gatt: BluetoothGatt
+    private val connected = CompletableDeferred<Unit>()
     private val ready = CompletableDeferred<Unit>()
     private val mutex = Mutex()
 
@@ -60,7 +64,9 @@ class GattLink private constructor() : BluetoothGattCallback(), TrackerLink {
         val characteristic = characteristic(endpoint)
         val descriptor = characteristic.getDescriptor(CLIENT_CONFIGURATION)
             ?: throw ProtocolException("$endpoint has no notifications")
-        gatt.setCharacteristicNotification(characteristic, true)
+        if (!gatt.setCharacteristicNotification(characteristic, true)) {
+            throw IOException("Bluetooth refused notifications from $endpoint")
+        }
         operation { gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }
     }
 
@@ -85,7 +91,8 @@ class GattLink private constructor() : BluetoothGattCallback(), TrackerLink {
             }
             delay(BUSY_POLL)
         }
-        result.await()
+        withTimeoutOrNull(OPERATION_TIMEOUT) { result.await() }
+            ?: throw IOException("Bluetooth did not finish the operation").also(::fail)
     }
 
     private fun characteristic(endpoint: Endpoint): BluetoothGattCharacteristic {
@@ -95,7 +102,8 @@ class GattLink private constructor() : BluetoothGattCallback(), TrackerLink {
     }
 
     private fun fail(cause: Throwable) {
-        failure = cause
+        failure = failure ?: cause
+        connected.completeExceptionally(cause)
         ready.completeExceptionally(cause)
         pending?.completeExceptionally(cause)
         notifications.close(cause)
@@ -109,8 +117,10 @@ class GattLink private constructor() : BluetoothGattCallback(), TrackerLink {
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         when {
             newState == BluetoothProfile.STATE_DISCONNECTED -> fail(LinkLostException(status))
-            newState == BluetoothProfile.STATE_CONNECTED && !gatt.discoverServices() ->
-                fail(IOException("Bluetooth refused service discovery"))
+            newState == BluetoothProfile.STATE_CONNECTED -> {
+                connected.complete(Unit)
+                if (!gatt.discoverServices()) fail(IOException("Bluetooth refused service discovery"))
+            }
         }
     }
 
@@ -133,6 +143,8 @@ class GattLink private constructor() : BluetoothGattCallback(), TrackerLink {
     }
 
     companion object {
+        private val DISCOVERY_TIMEOUT = 30.seconds
+        private val OPERATION_TIMEOUT = 15.seconds
         private val BUSY_TIMEOUT = 5.seconds
         private val BUSY_POLL = 50.milliseconds
         private val CLIENT_CONFIGURATION = shortUuid(0x2902)
@@ -155,7 +167,9 @@ class GattLink private constructor() : BluetoothGattCallback(), TrackerLink {
             link.gatt = device.connectGatt(settings, CALLBACK_EXECUTOR, link)
                 ?: throw IOException("Bluetooth is unavailable")
             try {
-                link.ready.await()
+                link.connected.await()
+                withTimeoutOrNull(DISCOVERY_TIMEOUT) { link.ready.await() }
+                    ?: throw IOException("Bluetooth did not finish service discovery")
             } catch (e: Throwable) {
                 link.close()
                 throw e

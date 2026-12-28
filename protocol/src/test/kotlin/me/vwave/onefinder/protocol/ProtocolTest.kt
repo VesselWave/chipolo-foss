@@ -102,6 +102,18 @@ class ProtocolTest {
         )
     }
 
+    @Test fun `a cut-off notification keeps its complete records and the connection`() = runTest {
+        val tracker = FakeTracker(storedKey = key)
+        val bytes = Hlv.encode(Hlv(0x07, byteArrayOf(80)), Hlv(0x0A, "1.2.3".encodeToByteArray()))
+        tracker.notifications.send(Notification(Endpoint.CONTROL, bytes.copyOf(bytes.size - 2)))
+        tracker.status(0x11)
+        tracker.notifications.close()
+        assertEquals(
+            listOf(TrackerEvent.Battery(80), TrackerEvent.Sounding(true)),
+            TrackerSession(tracker, key).events().toList(),
+        )
+    }
+
     @Test fun `ringing and releasing write the expected bytes`() = runTest {
         val tracker = FakeTracker(storedKey = key)
         val session = TrackerSession(tracker, key)

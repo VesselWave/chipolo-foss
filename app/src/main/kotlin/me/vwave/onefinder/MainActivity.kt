@@ -6,9 +6,12 @@ import android.companion.AssociationInfo
 import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
+import android.content.Intent
 import android.content.IntentSender
+import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelUuid
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,9 +32,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private val notificationPermission = registerForActivityResult(RequestPermission()) { granted ->
-        if (granted) afterNotificationsAllowed?.invoke()
+        // The permission can be on while a channel is off, so check what counts.
+        if (granted && controller.alerts.allowed) afterNotificationsAllowed?.invoke()
         else controller.showMessage(R.string.notifications_denied)
         afterNotificationsAllowed = null
+        controller.refreshAlertAccess()
     }
 
     private var pairAfterPermission = false
@@ -45,6 +50,7 @@ class MainActivity : ComponentActivity() {
                     controller = controller,
                     onPair = { withBluetooth(pair = true) },
                     onFixPermission = { withBluetooth(pair = false) },
+                    onOpenSettings = ::openAppSettings,
                     onFindPhone = { on -> withNotifications(on) { controller.setFindPhone(on) } },
                     onLeftBehind = { on -> withNotifications(on) { controller.setLeftBehind(on) } },
                 )
@@ -55,8 +61,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         controller.alerts.stopRingingPhone()
-        controller.start()
+        controller.refreshAlertAccess()
+        controller.retryNow()
     }
+
+    /** Android stops showing a permission prompt after two refusals, so settings is the way back. */
+    private fun openAppSettings() = startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+    )
 
     private fun withBluetooth(pair: Boolean) {
         controller.showMessage(null)

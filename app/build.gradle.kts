@@ -13,8 +13,8 @@ android {
         applicationId = "me.vwave.onefinder"
         minSdk = 37
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildTypes {
@@ -48,4 +48,5 @@ dependencies {
     implementation(libs.datastore.preferences)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
+    testImplementation(libs.junit)
 }

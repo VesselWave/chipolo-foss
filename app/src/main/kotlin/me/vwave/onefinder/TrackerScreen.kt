@@ -57,6 +57,7 @@ fun TrackerScreen(
     controller: TrackerController,
     onPair: () -> Unit,
     onFixPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
     onFindPhone: (Boolean) -> Unit,
     onLeftBehind: (Boolean) -> Unit,
 ) {
@@ -85,19 +86,27 @@ fun TrackerScreen(
                     AlertToggle(
                         R.string.left_behind_title, R.string.left_behind_body, settings.leftBehind, onLeftBehind,
                     )
+                    val alertsWanted = settings.findPhone || settings.leftBehind
+                    if (alertsWanted && !state.alertsAllowed) Problem(R.string.alerts_blocked, onOpenSettings)
                     ReleaseButton(state.connection == Connection.CONNECTED, controller::release)
                     Details(state)
                 }
             }
-            state.message?.let {
-                Text(
-                    stringResource(it),
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            state.message?.let { Problem(it, onOpenSettings.takeIf { _ -> it in FIXED_IN_SETTINGS }) }
         }
     }
+}
+
+private val FIXED_IN_SETTINGS = setOf(R.string.status_no_permission, R.string.notifications_denied)
+
+@Composable
+private fun Problem(message: Int, onOpenSettings: (() -> Unit)?) {
+    Text(
+        stringResource(message),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error,
+    )
+    if (onOpenSettings != null) OutlinedButton(onOpenSettings) { Text(stringResource(R.string.open_settings)) }
 }
 
 @Composable

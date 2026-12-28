@@ -24,6 +24,8 @@
     <string name="find_phone_body">Rings at alarm volume, even on silent.</string>
     <string name="left_behind_title">Left-behind alert</string>
     <string name="left_behind_body">Tells you about a minute after the tracker goes out of range.</string>
+    <string name="alerts_blocked">Notifications are off in system settings, so these alerts cannot reach you.</string>
+    <string name="open_settings">Open settings</string>
     <string name="notifications_denied">Allow notifications in system settings to use alerts.</string>
 
     <string name="release">Release tracker</string>

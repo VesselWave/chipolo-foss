@@ -13,16 +13,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.vwave.onefinder.protocol.FixedKeyException
 import me.vwave.onefinder.protocol.KeyRejectedException
@@ -34,7 +38,7 @@ import me.vwave.onefinder.protocol.TrackerLockedException
 import me.vwave.onefinder.protocol.TrackerSession
 import me.vwave.onefinder.protocol.UnsupportedTrackerException
 import java.io.IOException
-import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 enum class Connection { SEARCHING, CONNECTED, BLUETOOTH_OFF, NO_PERMISSION, KEY_REJECTED }
@@ -49,6 +53,7 @@ data class TrackerState(
     val firmware: String? = null,
     val hardware: String? = null,
     val battery: Int? = null,
+    val alertsAllowed: Boolean = true,
 )
 
 /** Owns the single connection to the tracker. All state changes happen on the main thread. */
@@ -58,22 +63,32 @@ class TrackerController(
     val alerts: Alerts,
     private val scope: CoroutineScope,
 ) {
+    private val reconnects = ReconnectSchedule(context)
     private val companion = context.getSystemService(CompanionDeviceManager::class.java)
     private val adapter: BluetoothAdapter? = context.getSystemService(BluetoothManager::class.java).adapter
     private val _state = MutableStateFlow(TrackerState())
     val state: StateFlow<TrackerState> = _state.asStateFlow()
 
     private var connectionJob: Job? = null
-    private var pairingJob: Job? = null
+
+    /** Pairing or releasing. The app does not reconnect while this runs. */
+    private var exclusiveJob: Job? = null
+
+    /** Has no buffer, so a signal only counts during a pause and never cuts a later one short. */
+    private val endPause = Channel<Unit>(Channel.RENDEZVOUS)
     private var session: TrackerSession? = null
 
     init {
         val bluetoothChanges = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
-                    BluetoothAdapter.STATE_ON -> start()
-                    BluetoothAdapter.STATE_TURNING_OFF -> scope.launch {
+                    // A connection attempt from before a Bluetooth restart never completes.
+                    BluetoothAdapter.STATE_ON -> scope.launch {
                         connectionJob?.cancelAndJoin()
+                        start()
+                    }
+                    BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                        connectionJob?.cancel()
                         update { copy(connection = Connection.BLUETOOTH_OFF) }
                     }
                 }
@@ -84,64 +99,89 @@ class TrackerController(
         )
     }
 
-    /** Connects to the paired tracker and stays connected. Safe to call at any time. */
+    /**
+     * Connects to the paired tracker and stays connected. Safe to call at any time. After the
+     * tracker rejected the key it does nothing: trying again on every advert would only drain both
+     * batteries, so that waits for [retryNow].
+     */
     fun start() {
-        if (connectionJob?.isActive == true || pairingJob?.isActive == true) return
+        if (connectionJob?.isActive == true || exclusiveJob?.isActive == true) return
+        if (state.value.connection == Connection.KEY_REJECTED) return
         connectionJob = scope.launch {
             val tracker = store.tracker.first() ?: return@launch
-            val blocked = when {
-                !hasBluetoothPermission() -> Connection.NO_PERMISSION
-                adapter?.isEnabled != true -> Connection.BLUETOOTH_OFF
-                else -> null
+            if (!hasBluetoothPermission()) {
+                reconnects.stop()
+                update { copy(connection = Connection.NO_PERMISSION) }
+                return@launch
             }
-            update { copy(connection = blocked ?: Connection.SEARCHING) }
-            if (blocked == null) stayConnected(tracker, adapter!!)
+            // Also while Bluetooth is off: Android can hold back the news that it is on again.
+            reconnects.start()
+            if (adapter?.isEnabled != true) {
+                update { copy(connection = Connection.BLUETOOTH_OFF) }
+                return@launch
+            }
+            update { copy(connection = Connection.SEARCHING) }
+            stayConnected(tracker, adapter)
         }
+    }
+
+    /** Like [start], but also cuts short a pause and tries a rejected key again. */
+    fun retryNow() {
+        if (state.value.connection == Connection.KEY_REJECTED) update { copy(connection = Connection.SEARCHING) }
+        endPause.trySend(Unit)
+        start()
     }
 
     private suspend fun stayConnected(tracker: PairedTracker, adapter: BluetoothAdapter) {
         val device = adapter.getRemoteLeDevice(tracker.address, tracker.addressType)
-        var backoff = MIN_BACKOFF
+        val backoff = Backoff()
         while (true) {
-            var link: GattLink? = null
+            var connectedAt: Long? = null
             try {
-                link = GattLink.open(device, whenAvailable = true)
-                val opened = TrackerSession(link, tracker.key)
-                opened.authenticate()
-                backoff = MIN_BACKOFF
-                onConnected(opened)
-                opened.events().collect(::onEvent)
+                holdConnection(device, tracker.key) { connectedAt = SystemClock.elapsedRealtime() }
             } catch (_: KeyRejectedException) {
+                reconnects.stop()
                 update { copy(connection = Connection.KEY_REJECTED) }
                 return
             } catch (e: IOException) {
                 Log.i(TAG, "Disconnected: ${e.message}")
             } catch (e: ProtocolException) {
                 Log.w(TAG, "Handshake failed", e)
-            } finally {
-                link?.close()
-                onDisconnected()
             }
-            delay(backoff)
-            backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF)
+            val connectedFor = connectedAt?.let { (SystemClock.elapsedRealtime() - it).milliseconds }
+            if (connectedFor != null) onLinkLost()
+            withTimeoutOrNull(backoff.next(connectedFor)) { endPause.receive() }
         }
     }
 
-    private suspend fun onConnected(opened: TrackerSession) {
-        session = opened
-        update { copy(connection = Connection.CONNECTED) }
-        alerts.cancelLeftBehind()
-        store.setLastSeen(System.currentTimeMillis())
-    }
-
-    private fun onDisconnected() {
-        if (session == null) return
-        session = null
-        update { copy(connection = Connection.SEARCHING, sounding = false) }
-        scope.launch {
+    /** Waits for the tracker, then handles its events until the link drops. */
+    private suspend fun holdConnection(device: BluetoothDevice, key: PairingKey, onConnected: () -> Unit) {
+        val link = GattLink.open(device, whenAvailable = true)
+        try {
+            val opened = TrackerSession(link, key)
+            opened.authenticate()
+            session = opened
+            onConnected()
+            update { copy(connection = Connection.CONNECTED) }
+            reconnects.stop()
+            alerts.cancelLeftBehind()
             store.setLastSeen(System.currentTimeMillis())
-            if (store.settings.first().leftBehind && adapter?.isEnabled == true) alerts.scheduleLeftBehind()
+            opened.events().collect(::onEvent)
+        } finally {
+            link.close()
+            if (session != null) {
+                session = null
+                update { copy(sounding = false) }
+                withContext(NonCancellable) { store.setLastSeen(System.currentTimeMillis()) }
+            }
         }
+    }
+
+    /** Only for links that dropped by themselves, not ones this app closed. */
+    private suspend fun onLinkLost() {
+        update { copy(connection = Connection.SEARCHING) }
+        reconnects.start()
+        if (store.settings.first().leftBehind && adapter?.isEnabled == true) alerts.scheduleLeftBehind()
     }
 
     private suspend fun onEvent(event: TrackerEvent) {
@@ -162,6 +202,8 @@ class TrackerController(
                 update { copy(sounding = on) }
             } catch (e: IOException) {
                 Log.i(TAG, "Could not change the sound: ${e.message}")
+            } catch (e: ProtocolException) {
+                Log.w(TAG, "Could not change the sound", e)
             }
         }
     }
@@ -169,10 +211,10 @@ class TrackerController(
     fun pair(association: AssociationInfo, advert: ScanResult) {
         val device = advert.device
         Log.i(TAG, "Pairing: signal ${advert.rssi} dBm, address type ${device.addressType}, connectable ${advert.isConnectable}")
-        pairingJob?.cancel()
-        pairingJob = scope.launch {
+        exclusiveJob?.cancel()
+        exclusiveJob = scope.launch {
             connectionJob?.cancelAndJoin()
-            update { TrackerState(pairing = PairingStep.CONNECTING) }
+            update { TrackerState(pairing = PairingStep.CONNECTING, alertsAllowed = alertsAllowed) }
             var paired = false
             try {
                 val key = PairingKey.generate()
@@ -225,13 +267,16 @@ class TrackerController(
             } catch (e: LinkLostException) {
                 Log.i(TAG, "Connection attempt ended: ${e.message}")
             }
-            delay(MIN_BACKOFF)
+            delay(CONNECT_RETRY)
         }
     }
 
     fun cancelPairing() {
-        pairingJob?.cancel()
+        exclusiveJob?.cancel()
     }
+
+    /** Notification access can change in system settings at any time, so the screen asks on each visit. */
+    fun refreshAlertAccess() = update { copy(alertsAllowed = alerts.allowed) }
 
     fun showMessage(message: Int?) = update { copy(message = message) }
 
@@ -242,14 +287,18 @@ class TrackerController(
 
     /** Forgets the tracker here and, when it is connected, clears the key on it too. */
     fun release() {
-        scope.launch {
+        if (exclusiveJob?.isActive == true) return
+        exclusiveJob = scope.launch {
             val tracker = store.tracker.first() ?: return@launch
             try {
                 session?.release()
             } catch (e: IOException) {
                 Log.i(TAG, "The tracker kept its key: ${e.message}")
+            } catch (e: ProtocolException) {
+                Log.w(TAG, "The tracker kept its key", e)
             }
             connectionJob?.cancelAndJoin()
+            reconnects.stop()
             alerts.cancelLeftBehind()
             store.clear()
             companion.disassociate(tracker.associationId)
@@ -257,10 +306,17 @@ class TrackerController(
         }
     }
 
+    /** Gives the tracker a last chance to connect, in case the app was paused or restarted meanwhile. */
     fun alertIfLeftBehind(done: () -> Unit) {
         scope.launch {
-            val lastSeen = store.settings.first().lastSeen
-            if (session == null && lastSeen != null) alerts.showLeftBehind(lastSeen)
+            val settings = store.settings.first()
+            val lastSeen = settings.lastSeen
+            if (!settings.leftBehind || lastSeen == null || store.tracker.first() == null) return@launch
+            retryNow()
+            val stillAway = withTimeoutOrNull(LAST_CHANCE) {
+                state.first { it.connection != Connection.SEARCHING }
+            } == null
+            if (stillAway) alerts.showLeftBehind(lastSeen)
         }.invokeOnCompletion { done() }
     }
 
@@ -281,7 +337,7 @@ class TrackerController(
     private companion object {
         const val TAG = "OneFinder"
         val CONNECT_TIMEOUT = 75.seconds // Another app's 30 s attempt, then a full one of our own.
-        val MIN_BACKOFF = 1.seconds
-        val MAX_BACKOFF = 5.minutes
+        val CONNECT_RETRY = 1.seconds
+        val LAST_CHANCE = 20.seconds
     }
 }

@@ -74,7 +74,7 @@ class TrackerSession(
                     Status.SOUND_ENDED -> emit(TrackerEvent.Sounding(false))
                 }
 
-                Endpoint.CONTROL -> Hlv.decode(notification.value).forEach { record ->
+                Endpoint.CONTROL -> Hlv.decodeComplete(notification.value).forEach { record ->
                     when (record.handle) {
                         Attribute.SOUND -> {
                             // The tracker repeats the notification for a single double-press.

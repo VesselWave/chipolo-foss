@@ -1,10 +1,12 @@
 package me.vwave.onefinder
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -13,7 +15,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import me.vwave.onefinder.protocol.PairingKey
 
-private val Context.dataStore by preferencesDataStore("tracker")
+// A damaged file means pairing again, which beats crashing at every start.
+private val Context.dataStore by preferencesDataStore(
+    "tracker", corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 data class PairedTracker(
     val address: String,

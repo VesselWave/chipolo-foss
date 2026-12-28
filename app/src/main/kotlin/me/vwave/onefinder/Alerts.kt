@@ -1,6 +1,5 @@
 package me.vwave.onefinder
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,7 +11,6 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.text.format.DateFormat
@@ -45,9 +43,11 @@ class Alerts(private val context: Context) {
         notifications.createNotificationChannels(listOf(findPhone, leftBehind))
     }
 
+    /** False when notifications, or either of the two channels, are switched off in system settings. */
     val allowed: Boolean
-        get() = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED && notifications.areNotificationsEnabled()
+        get() = notifications.areNotificationsEnabled() && listOf(FIND_PHONE, LEFT_BEHIND).none {
+            notifications.getNotificationChannel(it)?.importance == NotificationManager.IMPORTANCE_NONE
+        }
 
     fun ringPhone() {
         val notification = builder(FIND_PHONE, R.string.notification_find_phone)

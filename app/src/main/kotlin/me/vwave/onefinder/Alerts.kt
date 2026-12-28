@@ -1,0 +1,115 @@
+package me.vwave.onefinder
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.text.format.DateFormat
+import java.util.Date
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** The two notifications the app can post, and the delayed job behind the left-behind one. */
+class Alerts(private val context: Context) {
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+    private val jobs = context.getSystemService(JobScheduler::class.java)
+
+    init {
+        // The system plays the sound on the alarm stream, so the app needs no audio code and
+        // no foreground service to be heard while the phone is on silent.
+        val alarm = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val findPhone = NotificationChannel(
+            FIND_PHONE, context.getString(R.string.channel_find_phone), NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), alarm)
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        val leftBehind = NotificationChannel(
+            LEFT_BEHIND, context.getString(R.string.channel_left_behind), NotificationManager.IMPORTANCE_HIGH,
+        )
+        notifications.createNotificationChannels(listOf(findPhone, leftBehind))
+    }
+
+    val allowed: Boolean
+        get() = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED && notifications.areNotificationsEnabled()
+
+    fun ringPhone() {
+        val notification = builder(FIND_PHONE, R.string.notification_find_phone)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setTimeoutAfter(1.minutes.inWholeMilliseconds)
+            .addAction(
+                Notification.Action.Builder(null, context.getString(R.string.notification_found), openApp()).build(),
+            )
+            .build()
+        notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        notifications.notify(FIND_PHONE_ID, notification)
+    }
+
+    fun stopRingingPhone() = notifications.cancel(FIND_PHONE_ID)
+
+    /** Waits out short dropouts before alerting. [cancelLeftBehind] on reconnect calls it off. */
+    fun scheduleLeftBehind() {
+        val job = JobInfo.Builder(LEFT_BEHIND_ID, ComponentName(context, LeftBehindJob::class.java))
+            .setMinimumLatency(45.seconds.inWholeMilliseconds)
+            .setOverrideDeadline(90.seconds.inWholeMilliseconds)
+            .build()
+        jobs.schedule(job)
+    }
+
+    fun cancelLeftBehind() {
+        jobs.cancel(LEFT_BEHIND_ID)
+        notifications.cancel(LEFT_BEHIND_ID)
+    }
+
+    fun showLeftBehind(lastSeen: Long) {
+        val time = DateFormat.getTimeFormat(context).format(Date(lastSeen))
+        notifications.notify(
+            LEFT_BEHIND_ID,
+            builder(LEFT_BEHIND, R.string.notification_left_behind)
+                .setContentText(context.getString(R.string.notification_left_behind_body, time))
+                .build(),
+        )
+    }
+
+    private fun builder(channel: String, title: Int) = Notification.Builder(context, channel)
+        .setSmallIcon(R.drawable.ic_tracker)
+        .setContentTitle(context.getString(title))
+        .setContentIntent(openApp())
+        .setAutoCancel(true)
+
+    private fun openApp() = PendingIntent.getActivity(
+        context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private companion object {
+        const val FIND_PHONE = "find_phone"
+        const val LEFT_BEHIND = "left_behind"
+        const val FIND_PHONE_ID = 1
+        const val LEFT_BEHIND_ID = 2
+    }
+}
+
+class LeftBehindJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        trackerController.alertIfLeftBehind { jobFinished(params, false) }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters) = true
+}

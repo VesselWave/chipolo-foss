@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">One Finder</string>
+
+    <string name="pair_title">Pair your Chipolo ONE</string>
+    <string name="pair_body">Double-press your Chipolo, wait for the beep, then tap the button below with the tracker next to your phone. No account is needed, and nothing leaves this phone.</string>
+    <string name="pair_action">Find my tracker</string>
+    <string name="pairing_connecting">Connecting… Double-press the tracker again if this takes more than a few seconds.</string>
+    <string name="pairing_press">Connected. Double-press the tracker once more to confirm it is yours.</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="tracker_name">Chipolo ONE</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_searching">Not nearby</string>
+    <string name="status_bluetooth_off">Bluetooth is off</string>
+    <string name="status_no_permission">Nearby devices permission is off</string>
+    <string name="status_key_rejected">Paired with another app. Release it here, then pair it again.</string>
+    <string name="last_seen">Last seen %1$s</string>
+    <string name="fix_permission">Allow nearby devices</string>
+    <string name="ring">Ring tracker</string>
+    <string name="stop">Stop</string>
+
+    <string name="find_phone_title">Double-press to ring this phone</string>
+    <string name="find_phone_body">Rings at alarm volume, even on silent.</string>
+    <string name="left_behind_title">Left-behind alert</string>
+    <string name="left_behind_body">Tells you about a minute after the tracker goes out of range.</string>
+    <string name="notifications_denied">Allow notifications in system settings to use alerts.</string>
+
+    <string name="release">Release tracker</string>
+    <string name="release_confirm_connected">The tracker will be free to pair with any app.</string>
+    <string name="release_confirm_away">The tracker is not connected, so it keeps this pairing until you pair it again with a double-press.</string>
+    <string name="details">Firmware %1$s · Hardware %2$s · Battery reading %3$s</string>
+    <string name="unknown">–</string>
+
+    <string name="error_locked">This tracker is locked to its owner. Remove it in the Chipolo app first, then pair it here.</string>
+    <string name="error_fixed_key">This tracker only accepts the key that Chipolo keeps for it online, so it cannot be paired here without that key.</string>
+    <string name="error_press">The tracker was not double-pressed in time. Try again.</string>
+    <string name="error_unsupported">That is not a Chipolo ONE.</string>
+    <string name="error_connection">The tracker did not answer. Hold its button until it beeps (up to 30 seconds) to restart it, then double-press it and try again.</string>
+    <string name="error_chooser">No tracker was chosen.</string>
+
+    <string name="channel_find_phone">Find my phone</string>
+    <string name="channel_left_behind">Left-behind alerts</string>
+    <string name="notification_find_phone">Your tracker is looking for this phone</string>
+    <string name="notification_found">Found it</string>
+    <string name="notification_left_behind">Tracker left behind?</string>
+    <string name="notification_left_behind_body">It went out of range at %1$s.</string>
+</resources>

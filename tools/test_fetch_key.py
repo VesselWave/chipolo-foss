@@ -1,15 +1,22 @@
 import unittest
 
-from fetch_key import build_login_payload, parse_trackers
+from fetch_key import build_login_payload, build_token_login_payload, parse_trackers
 
 
 class FetchKeyTest(unittest.TestCase):
-    def test_build_login_payload_uses_android_short_code(self) -> None:
+    def test_build_login_payload_matches_app_device_fields(self) -> None:
         payload = build_login_payload("user@example.com", "secret-pass", device_uuid="00000000-0000-4000-8000-000000000001")
         self.assertEqual(payload["auth"], {"email": "user@example.com", "password": "secret-pass"})
         self.assertEqual(payload["device"]["os"], "and")
+        self.assertEqual(payload["device"]["push_token"], "0")
         self.assertEqual(payload["device"]["uuid"], "00000000-0000-4000-8000-000000000001")
         self.assertEqual(payload["lang"], "en")
+
+    def test_build_token_login_payload(self) -> None:
+        payload = build_token_login_payload("tok123", device_uuid="00000000-0000-4000-8000-000000000002")
+        self.assertEqual(payload["auth"], {"token": "tok123"})
+        self.assertEqual(payload["device"]["os"], "and")
+        self.assertEqual(payload["device"]["push_token"], "0")
 
     def test_parse_trackers_skips_deleted_and_missing_secret(self) -> None:
         state = {

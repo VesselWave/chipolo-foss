@@ -40,15 +40,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private var pairAfterPermission = false
+    private var typedKey = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            pairAfterPermission = savedInstanceState.getBoolean(STATE_PAIR_AFTER_PERMISSION, false)
+            typedKey = savedInstanceState.getString(STATE_TYPED_KEY, "")
+        }
         enableEdgeToEdge()
         setContent {
             OneFinderTheme {
                 TrackerScreen(
                     controller = controller,
-                    onPair = { withBluetooth(pair = true) },
+                    onPair = { key -> withBluetooth(pair = true, typedKey = key) },
                     onFixPermission = { withBluetooth(pair = false) },
                     onOpenSettings = ::openAppSettings,
                     onFindPhone = { on -> withNotifications(on) { controller.setFindPhone(on) } },
@@ -56,6 +61,12 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_PAIR_AFTER_PERMISSION, pairAfterPermission)
+        outState.putString(STATE_TYPED_KEY, typedKey)
     }
 
     override fun onStart() {
@@ -70,9 +81,14 @@ class MainActivity : ComponentActivity() {
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
     )
 
-    private fun withBluetooth(pair: Boolean) {
+    private fun withBluetooth(pair: Boolean, typedKey: String = this.typedKey) {
         controller.showMessage(null)
+        if (pair && typedKey.isNotBlank() && me.vwave.onefinder.protocol.PairingKey.parse(typedKey) == null) {
+            controller.showMessage(R.string.error_key_format)
+            return
+        }
         pairAfterPermission = pair
+        this.typedKey = typedKey
         if (controller.hasBluetoothPermission()) continueWithBluetooth()
         else bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
     }
@@ -100,7 +116,7 @@ class MainActivity : ComponentActivity() {
 
             override fun onAssociationCreated(associationInfo: AssociationInfo) {
                 val advert = associationInfo.associatedDevice?.bleDevice
-                if (advert != null) controller.pair(associationInfo, advert)
+                if (advert != null) controller.pair(associationInfo, advert, typedKey)
                 else controller.showMessage(R.string.error_chooser)
             }
 
@@ -111,5 +127,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val CHIPOLO_SERVICE = 0xFE65
+        const val STATE_PAIR_AFTER_PERMISSION = "pair_after_permission"
+        const val STATE_TYPED_KEY = "typed_key"
     }
 }

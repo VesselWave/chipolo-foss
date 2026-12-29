@@ -117,6 +117,7 @@ class GattLink private constructor() : BluetoothGattCallback(), TrackerLink {
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         when {
             newState == BluetoothProfile.STATE_DISCONNECTED -> fail(LinkLostException(status))
+            status != BluetoothGatt.GATT_SUCCESS -> fail(LinkLostException(status))
             newState == BluetoothProfile.STATE_CONNECTED -> {
                 connected.complete(Unit)
                 if (!gatt.discoverServices()) fail(IOException("Bluetooth refused service discovery"))

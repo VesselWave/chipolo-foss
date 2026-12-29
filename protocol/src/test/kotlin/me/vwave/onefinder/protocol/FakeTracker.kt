@@ -12,6 +12,7 @@ internal class FakeTracker(
 ) : TrackerLink {
     override val notifications = Channel<Notification>(Channel.UNLIMITED)
     val controlWrites = mutableListOf<Hlv>()
+    val statusWrites = mutableListOf<Byte>()
     private val challenge = byteArrayOf(0x10, 0x20, 0x30, 0x40)
 
     override suspend fun read(endpoint: Endpoint): ByteArray = when (endpoint) {
@@ -28,7 +29,10 @@ internal class FakeTracker(
         when (endpoint) {
             Endpoint.AUTH -> Hlv.decode(value).forEach(::onAuth)
             Endpoint.CONTROL -> controlWrites += Hlv.decode(value)
-            Endpoint.STATUS -> if (value.contentEquals(byteArrayOf(-2))) storedKey = null
+            Endpoint.STATUS -> {
+                value.singleOrNull()?.let { statusWrites += it }
+                if (value.contentEquals(byteArrayOf(-2))) storedKey = null
+            }
         }
     }
 

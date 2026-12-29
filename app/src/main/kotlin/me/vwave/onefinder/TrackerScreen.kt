@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -55,7 +58,7 @@ private enum class Paired { LOADING, NO, YES }
 @Composable
 fun TrackerScreen(
     controller: TrackerController,
-    onPair: () -> Unit,
+    onPair: (String) -> Unit,
     onFixPermission: () -> Unit,
     onOpenSettings: () -> Unit,
     onFindPhone: (Boolean) -> Unit,
@@ -67,6 +70,8 @@ fun TrackerScreen(
         controller.store.tracker.map { if (it == null) Paired.NO else Paired.YES }
     }
     val paired by pairedFlow.collectAsStateWithLifecycle(Paired.LOADING)
+    // Kept here so it survives the permission prompt and the system's tracker picker.
+    var key by rememberSaveable { mutableStateOf("") }
 
     Scaffold { insets ->
         Column(
@@ -77,7 +82,7 @@ fun TrackerScreen(
             val pairing = state.pairing
             when {
                 pairing != null -> PairingProgress(pairing, controller::cancelPairing)
-                paired == Paired.NO -> PairPrompt(onPair)
+                paired == Paired.NO -> PairPrompt(key, { key = it }, onPair)
                 paired == Paired.YES -> {
                     TrackerStatus(state, settings.lastSeen, onFixPermission)
                     RingButton(state, controller::setSound)
@@ -88,7 +93,7 @@ fun TrackerScreen(
                     )
                     val alertsWanted = settings.findPhone || settings.leftBehind
                     if (alertsWanted && !state.alertsAllowed) Problem(R.string.alerts_blocked, onOpenSettings)
-                    ReleaseButton(state.connection == Connection.CONNECTED, controller::release)
+                    ReleaseButton(state.connection == Connection.CONNECTED, state.fixedKey, controller::release)
                     Details(state)
                 }
             }
@@ -110,10 +115,19 @@ private fun Problem(message: Int, onOpenSettings: (() -> Unit)?) {
 }
 
 @Composable
-private fun PairPrompt(onPair: () -> Unit) {
+private fun PairPrompt(key: String, onKey: (String) -> Unit, onPair: (String) -> Unit) {
     Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.headlineMedium)
     Text(stringResource(R.string.pair_body), style = MaterialTheme.typography.bodyLarge)
-    Button(onPair, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.pair_action)) }
+    OutlinedTextField(
+        key,
+        onKey,
+        Modifier.fillMaxWidth(),
+        label = { Text(stringResource(R.string.key_label)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+    )
+    Text(stringResource(R.string.key_body), style = MaterialTheme.typography.bodySmall)
+    Button({ onPair(key) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.pair_action)) }
 }
 
 @Composable
@@ -194,11 +208,15 @@ private fun AlertToggle(title: Int, body: Int, checked: Boolean, onChange: (Bool
 }
 
 @Composable
-private fun ReleaseButton(connected: Boolean, onRelease: () -> Unit) {
+private fun ReleaseButton(connected: Boolean, fixedKey: Boolean, onRelease: () -> Unit) {
     var asking by rememberSaveable { mutableStateOf(false) }
     TextButton({ asking = true }) { Text(stringResource(R.string.release)) }
     if (!asking) return
-    val body = if (connected) R.string.release_confirm_connected else R.string.release_confirm_away
+    val body = when {
+        fixedKey -> R.string.release_confirm_fixed_key
+        connected -> R.string.release_confirm_connected
+        else -> R.string.release_confirm_away
+    }
     AlertDialog(
         onDismissRequest = { asking = false },
         title = { Text(stringResource(R.string.release)) },

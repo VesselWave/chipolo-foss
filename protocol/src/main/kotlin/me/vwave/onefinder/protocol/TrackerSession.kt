@@ -32,9 +32,9 @@ class TrackerSession(
         private set
 
     /** Reconnects to a tracker that already stores [key]. */
-    suspend fun authenticate() {
+    suspend fun authenticate(doublePressEnabled: Boolean = true) {
         when (val status = answerChallenge()) {
-            Status.KEY_ACCEPTED, Status.RECONNECT_ACCEPTED -> configure()
+            Status.KEY_ACCEPTED, Status.RECONNECT_ACCEPTED -> configure(doublePressEnabled)
             Status.KEY_REJECTED, Status.WAITING_FOR_KEY -> throw KeyRejectedException()
             else -> throw unexpected(status)
         }
@@ -45,7 +45,7 @@ class TrackerSession(
      * first, which proves the person pairing it is holding it; [onPressNeeded] reports that.
      * Fails with [FixedKeyException] on a tracker that knows neither [key] nor how to change keys.
      */
-    suspend fun pair(onPressNeeded: () -> Unit) {
+    suspend fun pair(doublePressEnabled: Boolean = true, onPressNeeded: () -> Unit) {
         val status = answerChallenge()
         when {
             status == Status.KEY_ACCEPTED || status == Status.RECONNECT_ACCEPTED -> Unit
@@ -54,15 +54,26 @@ class TrackerSession(
             status == Status.KEY_REJECTED -> changeOwner(onPressNeeded)
             else -> throw unexpected(status)
         }
-        configure()
+        configure(doublePressEnabled)
     }
 
     suspend fun startSound() = setSound(LOUD_SOUND)
 
     suspend fun stopSound() = setSound(0)
 
-    /** Clears the key, so the tracker can be paired by any app again. */
-    suspend fun release() = link.write(Endpoint.STATUS, byteArrayOf(0xFE.toByte()))
+    /** Enables or disables double-press reporting on the tracker itself to save battery when unused. */
+    suspend fun setDoublePress(enabled: Boolean) {
+        link.write(Endpoint.CONTROL, Hlv.encode(Hlv(Attribute.OPTIONS, byteArrayOf(optionsByte(enabled)))))
+    }
+
+    /**
+     * Clears the key on V3 trackers so any app can pair again. On V4 trackers the key is fixed in
+     * firmware, so ask the tracker to drop the link cleanly instead.
+     */
+    suspend fun release() {
+        val command = if (version == ProtocolVersion.V4) StatusCommand.DROP_CONNECTION else StatusCommand.UNPAIR
+        link.write(Endpoint.STATUS, byteArrayOf(command))
+    }
 
     /** Emits tracker events until the link drops, then fails with its cause. */
     fun events(): Flow<TrackerEvent> = flow {
@@ -83,8 +94,9 @@ class TrackerSession(
                             if (!repeated) emit(TrackerEvent.DoublePressed)
                         }
 
-                        Attribute.BATTERY -> record.value.firstOrNull()?.let {
-                            emit(TrackerEvent.Battery(it.toInt() and 0xFF))
+                        Attribute.BATTERY -> record.value.firstOrNull()?.let { raw ->
+                            val reading = raw.toInt() and 0xFF
+                            if (reading in VALID_BATTERY_RANGE) emit(TrackerEvent.Battery(reading))
                         }
 
                         Attribute.FIRMWARE -> emit(TrackerEvent.Firmware(record.value.decodeToString()))
@@ -124,12 +136,15 @@ class TrackerSession(
         awaitStatus(PRESS_TIMEOUT, Status.OWNER_CHANGED, Status.PAIRED)
     }
 
-    private suspend fun configure() {
-        val options = Hlv(Attribute.OPTIONS, byteArrayOf(DOUBLE_PRESS_ENABLED))
+    private suspend fun configure(doublePressEnabled: Boolean) {
+        val options = Hlv(Attribute.OPTIONS, byteArrayOf(optionsByte(doublePressEnabled)))
         link.write(Endpoint.CONTROL, Hlv.encode(options, Hlv(Attribute.CONNECTION_INTERVAL, INTERVAL_550_MS)))
         val wanted = byteArrayOf(Attribute.FIRMWARE.toByte(), Attribute.HARDWARE.toByte(), Attribute.BATTERY.toByte())
         link.write(Endpoint.CONTROL, Hlv.encode(Hlv(Attribute.READ, wanted)))
     }
+
+    private fun optionsByte(doublePressEnabled: Boolean): Byte =
+        if (doublePressEnabled) DOUBLE_PRESS_ENABLED else DOUBLE_PRESS_DISABLED
 
     private suspend fun setSound(sound: Int) =
         link.write(Endpoint.CONTROL, Hlv.encode(Hlv(Attribute.SOUND, byteArrayOf(sound.toByte()))))
@@ -173,8 +188,15 @@ class TrackerSession(
         const val FIRST_ERROR = 0xE0
         const val LOUD_SOUND = 5
         const val DOUBLE_PRESS_ENABLED: Byte = 0x04
+        const val DOUBLE_PRESS_DISABLED: Byte = 0x80.toByte()
+        val VALID_BATTERY_RANGE = 1..254
 
         /** 0x01B8 little-endian, in 1.25 ms units: the interval the official app also requests. */
         val INTERVAL_550_MS = byteArrayOf(0xB8.toByte(), 0x01)
     }
+}
+
+private object StatusCommand {
+    const val UNPAIR: Byte = 0xFE.toByte()
+    const val DROP_CONNECTION: Byte = 0xFF.toByte()
 }

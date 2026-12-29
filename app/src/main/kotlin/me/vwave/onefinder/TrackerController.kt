@@ -50,6 +50,7 @@ data class TrackerState(
     val pairing: PairingStep? = null,
     val message: Int? = null,
     val sounding: Boolean = false,
+    val fixedKey: Boolean = false,
     val firmware: String? = null,
     val hardware: String? = null,
     val battery: Int? = null,
@@ -159,10 +160,15 @@ class TrackerController(
         val link = GattLink.open(device, whenAvailable = true)
         try {
             val opened = TrackerSession(link, key)
-            opened.authenticate()
+            opened.authenticate(doublePressEnabled = store.settings.first().findPhone)
             session = opened
             onConnected()
-            update { copy(connection = Connection.CONNECTED) }
+            update {
+                copy(
+                    connection = Connection.CONNECTED,
+                    fixedKey = opened.version?.acceptsNewKey == false,
+                )
+            }
             reconnects.stop()
             alerts.cancelLeftBehind()
             store.setLastSeen(System.currentTimeMillis())
@@ -208,22 +214,30 @@ class TrackerController(
         }
     }
 
-    fun pair(association: AssociationInfo, advert: ScanResult) {
+    fun pair(association: AssociationInfo, advert: ScanResult, typedKey: String) {
         val device = advert.device
         Log.i(TAG, "Pairing: signal ${advert.rssi} dBm, address type ${device.addressType}, connectable ${advert.isConnectable}")
+        val given = if (typedKey.isBlank()) null else PairingKey.parse(typedKey)
+        if (typedKey.isNotBlank() && given == null) {
+            companion.disassociate(association.id)
+            showMessage(R.string.error_key_format)
+            return
+        }
         exclusiveJob?.cancel()
         exclusiveJob = scope.launch {
             connectionJob?.cancelAndJoin()
             update { TrackerState(pairing = PairingStep.CONNECTING, alertsAllowed = alertsAllowed) }
             var paired = false
             try {
-                val key = PairingKey.generate()
+                val key = given ?: PairingKey.generate()
                 val link = withTimeoutOrNull(CONNECT_TIMEOUT) { connectNow(device) }
                     ?: throw IOException("Timed out connecting")
                 try {
                     val opened = TrackerSession(link, key)
                     try {
-                        opened.pair { update { copy(pairing = PairingStep.WAITING_FOR_PRESS) } }
+                        opened.pair(doublePressEnabled = store.settings.first().findPhone) {
+                            update { copy(pairing = PairingStep.WAITING_FOR_PRESS) }
+                        }
                     } finally {
                         Log.i(TAG, "Tracker protocol ${opened.version}")
                     }
@@ -232,16 +246,20 @@ class TrackerController(
                 } finally {
                     link.close()
                 }
-                companion.startObservingDevicePresence(
-                    ObservingDevicePresenceRequest.Builder().setAssociationId(association.id).build(),
-                )
+                try {
+                    companion.startObservingDevicePresence(
+                        ObservingDevicePresenceRequest.Builder().setAssociationId(association.id).build(),
+                    )
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "Could not start companion presence observation", e)
+                }
             } catch (e: IOException) {
                 pairingFailed(R.string.error_connection, e)
             } catch (e: ProtocolException) {
                 pairingFailed(
                     when (e) {
                         is TrackerLockedException -> R.string.error_locked
-                        is FixedKeyException -> R.string.error_fixed_key
+                        is FixedKeyException -> if (given != null) R.string.error_wrong_key else R.string.error_fixed_key
                         is PressTimedOutException -> R.string.error_press
                         is UnsupportedTrackerException -> R.string.error_unsupported
                         else -> R.string.error_connection
@@ -320,7 +338,17 @@ class TrackerController(
         }.invokeOnCompletion { done() }
     }
 
-    fun setFindPhone(on: Boolean) = scope.launch { store.setFindPhone(on) }
+    fun setFindPhone(on: Boolean) = scope.launch {
+        store.setFindPhone(on)
+        val current = session ?: return@launch
+        try {
+            current.setDoublePress(on)
+        } catch (e: IOException) {
+            Log.i(TAG, "Could not update double-press setting: ${e.message}")
+        } catch (e: ProtocolException) {
+            Log.w(TAG, "Could not update double-press setting", e)
+        }
+    }
 
     fun setLeftBehind(on: Boolean) = scope.launch {
         store.setLeftBehind(on)

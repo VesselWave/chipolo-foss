@@ -18,6 +18,19 @@ class ProtocolTest {
         assertEquals("e1d890c0450c", ChallengeResponse.compute(ProtocolVersion.V4, challenge, key).toHexString())
     }
 
+    @Test fun `V4 challenge response matches independent CRC32 vector`() {
+        val sample = PairingKey.parse("00112233445566778899aabbccddeeff")!!
+        val captured = byteArrayOf(0xAE.toByte(), 0x12, 0x40, 0x35)
+        assertEquals("350d27408332", ChallengeResponse.compute(ProtocolVersion.V4, captured, sample).toHexString())
+    }
+
+    @Test fun `typed keys are read in the shapes people paste and rejected when short`() {
+        val bytes = PairingKey.parse("00112233:4455-6677 8899aabbccddeeff")
+        assertEquals("00112233445566778899aabbccddeeff", bytes?.bytes?.toHexString())
+        assertEquals(null, PairingKey.parse("0011"))
+        assertEquals(null, PairingKey.parse("00112233445566778899aabbccddeezz"))
+    }
+
     @Test fun `records survive a round trip and truncated ones are rejected`() {
         val bytes = Hlv.encode(Hlv(0x08, byteArrayOf(4)), Hlv(0xFF, byteArrayOf(7, 10)))
         assertEquals("080104ff02070a", bytes.toHexString())
@@ -117,11 +130,39 @@ class ProtocolTest {
     @Test fun `ringing and releasing write the expected bytes`() = runTest {
         val tracker = FakeTracker(storedKey = key)
         val session = TrackerSession(tracker, key)
+        session.authenticate(doublePressEnabled = false)
+        assertEquals(0x80, tracker.controlWrites.first { it.handle == 0x08 }.value.single().toInt() and 0xFF)
+        session.setDoublePress(true)
+        assertEquals(0x04, tracker.controlWrites.last { it.handle == 0x08 }.value.single().toInt() and 0xFF)
+        tracker.controlWrites.clear()
         session.startSound()
         session.stopSound()
         assertEquals(listOf(5, 0), tracker.controlWrites.map { it.value.single().toInt() })
         session.release()
+        assertEquals(listOf(0xFE.toByte()), tracker.statusWrites)
         assertEquals(null, tracker.storedKey)
+    }
+
+    @Test fun `releasing a V4 tracker drops the link instead of sending V3 unpair`() = runTest {
+        val tracker = FakeTracker(storedKey = key, version = ProtocolVersion.V4)
+        val session = TrackerSession(tracker, key)
+        session.authenticate()
+        session.release()
+        assertEquals(listOf(0xFF.toByte()), tracker.statusWrites)
+        assertArrayEquals(key.bytes, tracker.storedKey?.bytes)
+    }
+
+    @Test fun `out-of-range battery readings 0 and 255 are ignored`() = runTest {
+        val tracker = FakeTracker(storedKey = key)
+        val session = TrackerSession(tracker, key)
+        session.authenticate()
+        tracker.control(
+            Hlv(0x07, byteArrayOf(0)),
+            Hlv(0x07, byteArrayOf(0xFF.toByte())),
+            Hlv(0x07, byteArrayOf(120)),
+        )
+        tracker.notifications.close()
+        assertEquals(listOf(TrackerEvent.Battery(120)), session.events().toList())
     }
 
     private suspend inline fun <reified T : Throwable> assertFails(block: suspend () -> Unit) {

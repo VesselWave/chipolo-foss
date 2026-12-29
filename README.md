@@ -7,15 +7,20 @@ Not affiliated with Chipolo. Needs Android 17 (API 37).
 ## Status
 
 - **Protocol V3 trackers:** pairing with a key made on the phone is implemented and unit tested, but has not been tried on a real V3 tracker.
-- **Protocol V4 trackers:** the handshake works up to authentication on a real tracker, and reconnecting has been tested on one with the key check stubbed out. V4 has a fixed key that Chipolo's servers hand to the owner's account, and the app has no way to import it yet, so **V4 cannot be paired**.
+- **Protocol V4 trackers:** pairing and reconnecting are implemented using the tracker's 32-hex key (verified against a real V4 tracker's challenge-response). V4 trackers only accept the fixed key held by Chipolo's servers, so paste that key on the pairing screen.
 
 ## Pairing
 
 1. Double-press the tracker and wait for the beep. If it never connects, hold the button until it beeps to restart it.
-2. Tap *Find my tracker* and choose it.
-3. On a V3 tracker that already has an owner, double-press again to confirm.
+2. **Protocol V4 trackers:** paste the tracker's 32-character hex key into *Tracker key* (optional for V3). To fetch it from your Chipolo account without granting this app internet access, run the standalone Python 3 helper on your computer:
+   ```sh
+   python3 tools/fetch_key.py
+   ```
+   It signs in once, prints each tracker's key, and immediately logs out.
+3. Tap *Find my tracker* and choose it.
+4. On a V3 tracker that already has an owner, double-press again to confirm.
 
-Pause the official app first. Android gives all apps one shared link to a tracker, so they get in each other's way.
+Pause or remove the official app first. Android gives all apps one shared link to a tracker, so they get in each other's way.
 
 ## Design
 

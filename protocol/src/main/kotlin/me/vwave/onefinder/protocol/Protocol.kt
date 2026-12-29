@@ -20,6 +20,18 @@ class PairingKey(val bytes: ByteArray) {
         const val SIZE = 16
 
         fun generate() = PairingKey(ByteArray(SIZE).also(SecureRandom()::nextBytes))
+
+        /**
+         * Reads a key written as 32 hex digits, in either case and with optional colons, dashes or
+         * spaces: the shape Chipolo's own storage and support snippets use. Returns null when the
+         * text is not a whole key.
+         */
+        fun parse(text: String): PairingKey? {
+            val digits = text.filterNot { it == ':' || it == '-' || it.isWhitespace() }
+            if (digits.length != SIZE * 2) return null
+            if (digits.any { it.digitToIntOrNull(16) == null }) return null
+            return PairingKey(ByteArray(SIZE) { digits.substring(it * 2, it * 2 + 2).toInt(16).toByte() })
+        }
     }
 }
 

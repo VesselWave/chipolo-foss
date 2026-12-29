@@ -1,47 +1,145 @@
 # One Finder
 
-A small Android app for the Chipolo ONE Bluetooth tracker. No account, no location, no internet permission.
+[![Android](https://img.shields.io/badge/Android-17%20(API%2037)-3DDC84?logo=android&logoColor=white)](app/build.gradle.kts)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](gradle/libs.versions.toml)
+[![Internet Permission](https://img.shields.io/badge/INTERNET%20permission-None-brightgreen)](app/src/main/AndroidManifest.xml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Not affiliated with Chipolo. Needs Android 17 (API 37).
+A minimal, offline, open-source Android companion app for the **Chipolo ONE** Bluetooth LE tracker.
 
-## Status
+**No account. No location. No internet permission. No permanent foreground service. No Play Services.**
 
-- **Protocol V3 trackers:** pairing with a key made on the phone is implemented and unit tested, but has not been tried on a real V3 tracker.
-- **Protocol V4 trackers:** pairing and reconnecting are implemented using the tracker's 32-hex key (verified against a real V4 tracker's challenge-response). V4 trackers only accept the fixed key held by Chipolo's servers, so paste that key on the pairing screen.
+> Not affiliated with or endorsed by Chipolo. Built for Android 17 (API 37) with Jetpack Compose, Material 3 dynamic color, and Android's modern `CompanionDeviceManager` + `BluetoothGattConnectionSettings` APIs.
 
-## Pairing
+---
 
-1. Double-press the tracker and wait for the beep. If it never connects, hold the button until it beeps to restart it.
-2. **Protocol V4 trackers:** paste the tracker's 32-character hex key into *Tracker key* (optional for V3). To fetch it from your Chipolo account without granting this app internet access, run the standalone Python 3 helper on your computer:
-   ```sh
-   python3 tools/fetch_key.py
-   ```
-   It signs in once, prints each tracker's key, and immediately logs out.
-3. Tap *Find my tracker* and choose it.
-4. On a V3 tracker that already has an owner, double-press again to confirm.
+## Why One Finder?
 
-Pause or remove the official app first. Android gives all apps one shared link to a tracker, so they get in each other's way.
+| | Official Chipolo (`5.14.1`) | One Finder |
+| --- | --- | --- |
+| **APK size** | ~54 MB | **2.3 MB** (R8 minified) |
+| **Declared permissions** | 30 (location, background location, camera, activity recognition, internet, ad IDs, wake lock, foreground services) | **5** (`BLUETOOTH_CONNECT`, `POST_NOTIFICATIONS`, + 3 install-time companion/boot permissions) |
+| **Internet access** | Required (`INTERNET`) | **None** — 100% offline |
+| **Location / BLE scan permission** | Fine + Background Location + `BLUETOOTH_SCAN` | **None** — system `CompanionDeviceManager` picker handles scanning |
+| **Background model** | Permanent foreground service + Google Play Services / Firebase | `CompanionDeviceService` presence + controller-offloaded `autoConnect` |
+| **Battery-friendly tracker tuning** | Always on | Writes `550 ms` BLE interval, disables tracker double-press when unused, exponential reconnect backoff |
 
-## Design
+---
 
-- `protocol/` is plain Kotlin: framing, challenge response and the session. Tests run against `FakeTracker`.
-- `app/` is the Android side. The system's companion device picker does the scanning, so the app needs no scan or location permission.
-- While the tracker is connected, the system keeps the app alive (`PresenceService`), instead of a permanent foreground service.
-- Reconnecting uses `autoConnect`, which leaves the waiting to the Bluetooth controller. Do not rely on the system's presence scan for it: on a Pixel 7 it missed a tracker lying next to the phone for 31 seconds, because the tracker advertises rarely once it settles.
-- Android forgets an `autoConnect` request when it kills the app, so `ReconnectSchedule` repeats it about every 15 minutes, but only while the tracker is away. `RestartReceiver` does it after a reboot or an update.
-- `Backoff` spaces out links that keep dropping. A rejected key is not tried again until you open the app.
-- The tracker uses a random Bluetooth address. The address type is stored with the address, because connecting to it as a public address never succeeds.
+## Features
+
+- **Ring tracker** — start and stop loud ringing on your Chipolo ONE.
+- **Double-press to ring phone** — rings your phone on the alarm audio stream (audible even on silent) via high-priority notification with no custom audio/foreground service. Automatically toggles `doubleClickDisable` on the tracker hardware when turned off to save battery.
+- **Left-behind alerts** — schedules a delayed check (~45–90 s) when the link drops unexpectedly so brief pocket/wall dropouts don't spam you, and cancels automatically if the tracker reconnects.
+- **Tracker diagnostics** — shows live connection state, last seen timestamp, firmware version, hardware revision, and validated battery reading (`1..254`).
+
+---
+
+## Tracker Compatibility (Protocol V3 vs V4)
+
+Chipolo ONE trackers ship with two protocol generations:
+
+| Tracker Protocol | Offline Pairing | Status in One Finder |
+| --- | --- | --- |
+| **Protocol V3** (older ONE) | Generates a random 16-byte key on the phone — **never needs Chipolo's API** | Implemented & unit tested (not yet verified on physical V3 hardware) |
+| **Protocol V4** (current ONE) | Uses a factory-burned 16-byte **`factorySecret`** stored on Chipolo's servers — **needs that 32-hex key once**, then works 100% offline forever | Handshake, challenge-response, and reconnect verified against a real V4 tracker |
+
+> **Why does V4 need a key once?**
+> Protocol V4 removed the BLE key-writing commands (`0x03 STORE_KEY` / `0x04 CHANGE_OWNER`). Even a brand-new or factory-reset V4 tracker only accepts challenge-response proofs derived from its fixed `factorySecret`. Once you have that 32-character hex key, unbinding the tracker from Chipolo's official app does **not** erase it—you can uninstall the official app and use One Finder completely offline from then on.
+
+For the full GATT, HLV framing, challenge-response, and options documentation, see **[docs/PROTOCOL.md](docs/PROTOCOL.md)**.
+
+---
+
+## Getting Started
+
+### 1. Get your V4 tracker key (V4 trackers only)
+
+Because One Finder intentionally declares **no `INTERNET` permission**, use the standalone Python 3 helper on your computer (or Termux) to retrieve your tracker's 32-hex key once:
+
+```sh
+python3 tools/fetch_key.py
+```
+
+- Uses **only the Python 3 standard library** (zero dependencies, ~170 lines, easy to audit).
+- Signs in once (`--provider chipolo` email/password by default, or `--provider google` / `--provider facebook` with an OAuth token), prints each tracker's name, MAC, version, and 32-hex key, and **immediately logs out** in a `finally` block.
+- Useful flags: `--email you@example.com`, `--key-only` (e.g. pipe to `pbcopy`), `--json`.
+
+Save your 32-hex key somewhere safe (like a password manager) so you never need Chipolo's API again.
+
+### 2. Pair in One Finder
+
+1. **Disable or uninstall the official Chipolo app** first (Android shares one BLE GATT link across apps, so two apps talking to the same tracker will fight over it).
+2. Double-press your Chipolo ONE and wait for the beep. *(If it won't connect, hold the button for ~30 seconds until it beeps to restart it.)*
+3. Open **One Finder**.
+   - **V4 tracker:** paste the 32-character hex key into **Tracker key** (colons, dashes, and spaces are accepted).
+   - **V3 tracker:** leave **Tracker key** blank.
+4. Tap **Find my tracker** and pick your Chipolo in the Android system chooser.
+5. On a V3 tracker that already has an owner, double-press once more to confirm.
+
+---
 
 ## Permissions
 
-| Permission | Asked | Why |
+| Permission | When requested | Purpose |
 | --- | --- | --- |
-| Nearby devices (`BLUETOOTH_CONNECT`) | when pairing | talk to the tracker |
-| Notifications | when you switch on an alert | show it |
-| Companion presence, companion background, start after reboot | granted at install | stay connected without a foreground service |
+| `BLUETOOTH_CONNECT` | When pairing | Connect and talk to the chosen tracker |
+| `POST_NOTIFICATIONS` | Only when enabling an alert | Show Find-my-phone and Left-behind alerts |
+| `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` | Install-time | Keep the app bound via `PresenceService` while connected (no foreground service) |
+| `REQUEST_COMPANION_RUN_IN_BACKGROUND` | Install-time | Prevent Doze from delaying Left-behind alerts while paired |
+| `RECEIVE_BOOT_COMPLETED` | Install-time | Re-arm `autoConnect` after a reboot or app update |
 
-## Build
+No `INTERNET`, `ACCESS_*_LOCATION`, `BLUETOOTH_SCAN`, `FOREGROUND_SERVICE`, `WAKE_LOCK`, or `AD_ID` permissions exist in the manifest (even AndroidX's legacy dynamic-receiver permission is stripped via `tools:node="remove"`).
 
-    ./gradlew assembleRelease lintRelease :protocol:test :app:testDebugUnitTest
+---
 
-Release builds are signed with the debug key, for sideloading only.
+## Architecture & Battery Design
+
+```text
+chipolo-foss/
+├── protocol/           Pure Kotlin BLE protocol (HLV framing, V3/V4 CRC32 challenge-response, TrackerSession)
+│   └── src/test/       Deterministic unit tests against FakeTracker
+├── app/                Android 17 (API 37) Compose app
+│   ├── GattLink        Serialized suspending GATT wrapper using BluetoothGattConnectionSettings
+│   ├── TrackerController  Single-owner state machine, Backoff, CompanionDeviceManager lifecycle
+│   ├── PresenceService CompanionDeviceService binding while connected
+│   ├── Reconnect       Periodic JobScheduler re-arm (only while away) + boot/update receiver
+│   ├── Alerts          Alarm-stream notification & delayed LeftBehindJob
+│   └── TrackerStore    App-private DataStore with corruption recovery
+├── tools/
+│   ├── fetch_key.py    Standalone stdlib Python script to fetch V4 keys from Chipolo API
+│   └── test_fetch_key.py  Unit tests for payload & state parsing
+└── docs/
+    └── PROTOCOL.md     Full BLE GATT & HLV protocol reference
+```
+
+Key battery and stability choices:
+- **Zero app-side BLE scanning:** Pairing uses the system `CompanionDeviceManager` picker; reconnecting uses `BluetoothGattConnectionSettings.Builder().setAutoConnectEnabled(true)`, offloading advertisement watching to the Bluetooth controller.
+- **No permanent foreground service:** `PresenceService` (`CompanionDeviceService`) keeps the process alive only while the tracker is connected.
+- **Fallback re-arm only while away:** Android drops pending `autoConnect` requests if it kills a background process, and Android's CDM presence scan can miss Chipolo's slow settled advertisements. `ReconnectSchedule` schedules a batched 15-minute `JobScheduler` re-arm **only when disconnected**, and cancels it immediately upon connect.
+- **Exponential backoff & rejected-key stop:** Rapidly flapping edge-of-range links back off from immediate → 1 s → 2 s → … → 5 min (`Backoff`). If the tracker rejects the key, background retries halt completely until you open the app.
+- **Tracker-side power savings:** Writes Chipolo's `550 ms` connection interval (`0x01B8`) and sets `doubleClickDisable` (`0x80`) when Find-my-phone is switched off.
+
+---
+
+## Build & Test
+
+Requires **JDK 17+** and the **Android 17 (API 37)** SDK.
+
+```sh
+# Build minified release APK, run Android Lint (warnings as errors), and run all unit tests
+./gradlew assembleRelease lintRelease :protocol:test :app:testDebugUnitTest
+
+# Run standalone Python key-helper unit tests
+python3 -m unittest discover -s tools -p 'test_*.py' -v
+```
+
+The release APK is written to `app/build/outputs/apk/release/app-release.apk`.
+
+> **Note:** Release builds currently use the debug signing config for personal sideloading. Configure your own keystore in [`app/build.gradle.kts`](app/build.gradle.kts) before public distribution.
+
+---
+
+## License
+
+[MIT](LICENSE)

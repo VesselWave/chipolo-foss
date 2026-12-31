@@ -20,7 +20,7 @@
     <string name="last_seen">Last seen %1$s</string>
     <string name="fix_permission">Allow nearby devices</string>
     <string name="ring">Ring tracker</string>
-    <string name="stop">Stop</string>
+    <string name="stop_ringing">Stop ringing</string>
 
     <string name="find_phone_title">Double-press to ring this phone</string>
     <string name="find_phone_body">Rings at alarm volume, even on silent.</string>
@@ -64,9 +64,8 @@
 
     <string name="channel_find_phone">Find my phone</string>
     <string name="channel_left_behind">Left-behind alerts</string>
-    <string name="notification_find_phone">Your tracker is looking for this phone</string>
+    <string name="notification_find_phone">Tracker is ringing this phone</string>
     <string name="notification_saving_place">Saving where the tracker was</string>
-    <string name="notification_found">Found it</string>
     <string name="notification_left_behind">Tracker left behind?</string>
     <string name="notification_left_behind_body">It went out of range at %1$s.</string>
 </resources>

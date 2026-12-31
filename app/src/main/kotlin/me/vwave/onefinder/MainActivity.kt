@@ -108,8 +108,9 @@ class MainActivity : ComponentActivity() {
         outState.putString(STATE_TYPED_KEY, typedKey)
     }
 
-    override fun onStart() {
-        super.onStart()
+    /** Not onStart, which Android skips when the app was only covered for a moment, such as by a notification. */
+    override fun onResume() {
+        super.onResume()
         controller.alerts.stopRingingPhone()
         controller.refreshAccess()
         controller.retryNow()

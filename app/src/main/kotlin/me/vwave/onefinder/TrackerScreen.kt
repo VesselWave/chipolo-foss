@@ -155,7 +155,7 @@ private fun RingButton(state: TrackerState, onSound: (Boolean) -> Unit) {
         enabled = state.connection == Connection.CONNECTED,
     ) {
         Text(
-            stringResource(if (state.sounding) R.string.stop else R.string.ring),
+            stringResource(if (state.sounding) R.string.stop_ringing else R.string.ring),
             style = MaterialTheme.typography.titleLarge,
         )
     }

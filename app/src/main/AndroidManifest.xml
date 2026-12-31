@@ -76,6 +76,10 @@
             android:foregroundServiceType="location" />
 
         <receiver
+            android:name=".StopRingingReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".RestartReceiver"
             android:exported="false">
             <intent-filter>

@@ -8,6 +8,7 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -53,12 +54,15 @@ class Alerts(private val context: Context) {
         }
 
     fun ringPhone() {
+        // A broadcast, unlike opening the app, also works from the lock screen without unlocking.
+        val stop = PendingIntent.getBroadcast(
+            context, 0, Intent(context, StopRingingReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
         val notification = builder(FIND_PHONE, R.string.notification_find_phone)
             .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setTimeoutAfter(1.minutes.inWholeMilliseconds)
-            .addAction(
-                Notification.Action.Builder(null, context.getString(R.string.notification_found), openApp()).build(),
-            )
+            .addAction(Notification.Action.Builder(null, context.getString(R.string.stop_ringing), stop).build())
             .build()
         notification.flags = notification.flags or Notification.FLAG_INSISTENT
         notifications.notify(FIND_PHONE_ID, notification)
@@ -115,6 +119,10 @@ class Alerts(private val context: Context) {
         private const val FIND_PHONE_ID = 1
         private const val LEFT_BEHIND_ID = 2
     }
+}
+
+class StopRingingReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = context.trackerController.alerts.stopRingingPhone()
 }
 
 class LeftBehindJob : JobService() {

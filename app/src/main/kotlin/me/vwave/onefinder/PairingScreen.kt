@@ -39,6 +39,7 @@ internal fun PairingProgress(step: PairingStep, onCancel: () -> Unit) {
     val message = when (step) {
         PairingStep.CONNECTING -> R.string.pairing_connecting
         PairingStep.WAITING_FOR_PRESS -> R.string.pairing_press
+        PairingStep.PAIRED -> R.string.pairing_done
     }
     CircularProgressIndicator()
     Text(
@@ -46,5 +47,5 @@ internal fun PairingProgress(step: PairingStep, onCancel: () -> Unit) {
         Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
         style = MaterialTheme.typography.headlineSmall,
     )
-    TextButton(onCancel) { Text(stringResource(R.string.cancel)) }
+    if (step != PairingStep.PAIRED) TextButton(onCancel) { Text(stringResource(R.string.cancel)) }
 }

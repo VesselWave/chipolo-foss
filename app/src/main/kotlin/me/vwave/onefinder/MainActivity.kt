@@ -1,6 +1,7 @@
 package me.vwave.onefinder
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.le.ScanFilter
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
@@ -21,6 +22,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
@@ -36,7 +38,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private val bluetoothPermission = registerForActivityResult(RequestPermission()) { granted ->
-        if (!granted) controller.showMessage(R.string.status_no_permission) else continueWithBluetooth()
+        if (!granted) controller.showMessage(R.string.error_no_permission) else continueWithBluetooth()
+    }
+
+    private val bluetoothSwitch = registerForActivityResult(StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) chooseTracker() else controller.showMessage(R.string.error_bluetooth_off)
     }
 
     private val notificationPermission = registerForActivityResult(RequestPermission()) { granted ->
@@ -133,7 +139,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun continueWithBluetooth() {
-        if (pairAfterPermission) chooseTracker() else controller.start()
+        when {
+            !pairAfterPermission -> controller.start()
+            controller.bluetoothOn -> chooseTracker()
+            // The system's picker would search forever without saying why it finds nothing.
+            else -> bluetoothSwitch.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        }
     }
 
     private fun withNotifications(turningOn: Boolean, action: () -> Unit) {

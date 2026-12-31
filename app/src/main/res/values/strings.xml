@@ -9,6 +9,7 @@
     <string name="pair_action">Find my tracker</string>
     <string name="pairing_connecting">Connecting… Double-press the tracker again if this takes more than a few seconds.</string>
     <string name="pairing_press">Connected. Double-press the tracker once more to confirm it is yours.</string>
+    <string name="pairing_done">Paired. Connecting…</string>
     <string name="cancel">Cancel</string>
 
     <string name="tracker_name">Chipolo ONE</string>
@@ -60,6 +61,8 @@
     <string name="error_press">The tracker was not double-pressed in time. Try again.</string>
     <string name="error_unsupported">That is not a Chipolo ONE.</string>
     <string name="error_connection">The tracker did not answer. Hold its button until it beeps (up to 30 seconds) to restart it, then double-press it and try again.</string>
+    <string name="error_no_permission">One Finder needs the “Nearby devices” permission to reach your tracker.</string>
+    <string name="error_bluetooth_off">Bluetooth is off. Turn it on, then try again.</string>
     <string name="error_chooser">No tracker was chosen.</string>
 
     <string name="channel_find_phone">Find my phone</string>

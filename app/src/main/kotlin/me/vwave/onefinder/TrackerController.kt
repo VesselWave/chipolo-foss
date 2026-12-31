@@ -43,7 +43,7 @@ import kotlin.time.Duration.Companion.seconds
 
 enum class Connection { SEARCHING, CONNECTED, BLUETOOTH_OFF, NO_PERMISSION, KEY_REJECTED }
 
-enum class PairingStep { CONNECTING, WAITING_FOR_PRESS }
+enum class PairingStep { CONNECTING, WAITING_FOR_PRESS, PAIRED }
 
 data class TrackerState(
     val connection: Connection = Connection.SEARCHING,
@@ -87,11 +87,17 @@ class TrackerController(
                 when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
                     // A connection attempt from before a Bluetooth restart never completes.
                     BluetoothAdapter.STATE_ON -> scope.launch {
+                        clearMessage(R.string.error_bluetooth_off)
                         connectionJob?.cancelAndJoin()
                         start()
                     }
                     BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                         connectionJob?.cancel()
+                        // Android does not report this to open links, so pairing would wait for its full timeout.
+                        if (state.value.pairing != null && exclusiveJob?.isActive == true) {
+                            cancelPairing()
+                            showMessage(R.string.error_bluetooth_off)
+                        }
                         update { copy(connection = Connection.BLUETOOTH_OFF) }
                     }
                 }
@@ -262,7 +268,7 @@ class TrackerController(
                     Log.w(TAG, "Could not start companion presence observation", e)
                 }
             } catch (e: IOException) {
-                pairingFailed(R.string.error_connection, e)
+                pairingFailed(if (bluetoothOn) R.string.error_connection else R.string.error_bluetooth_off, e)
             } catch (e: ProtocolException) {
                 pairingFailed(
                     when (e) {
@@ -275,10 +281,23 @@ class TrackerController(
                     e,
                 )
             } finally {
-                update { copy(pairing = null) }
+                update { copy(pairing = if (paired) PairingStep.PAIRED else null) }
                 if (!paired) companion.disassociate(association.id)
             }
-        }.also { job -> job.invokeOnCompletion { scope.launch { start() } } }
+        }.also { job ->
+            job.invokeOnCompletion {
+                scope.launch {
+                    start()
+                    if (state.value.pairing == PairingStep.PAIRED) showPairedUntilConnected()
+                }
+            }
+        }
+    }
+
+    /** Pairing closes its link and [start] opens a new one. "Not nearby" in between would look like a failure. */
+    private suspend fun showPairedUntilConnected() {
+        withTimeoutOrNull(FIRST_CONNECTION) { state.first { it.connection != Connection.SEARCHING } }
+        update { copy(pairing = null) }
     }
 
     /**
@@ -302,9 +321,17 @@ class TrackerController(
     }
 
     /** Access can change in system settings at any time, so the screen asks on each visit. */
-    fun refreshAccess() = update { copy(alertsAllowed = alerts.allowed, placeAccess = places.access) }
+    fun refreshAccess() {
+        update { copy(alertsAllowed = alerts.allowed, placeAccess = places.access) }
+        if (hasBluetoothPermission()) clearMessage(R.string.error_no_permission)
+    }
 
     fun showMessage(message: Int?) = update { copy(message = message) }
+
+    /** Removes [message] once its cause is gone, but leaves a newer one alone. */
+    private fun clearMessage(message: Int) {
+        if (state.value.message == message) showMessage(null)
+    }
 
     private fun pairingFailed(message: Int, cause: Exception) {
         Log.w(TAG, "Pairing failed", cause)
@@ -385,6 +412,8 @@ class TrackerController(
         }.invokeOnCompletion { done() }
     }
 
+    val bluetoothOn get() = adapter?.isEnabled == true
+
     fun hasBluetoothPermission() =
         context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
@@ -397,5 +426,6 @@ class TrackerController(
         val CONNECT_TIMEOUT = 75.seconds // Another app's 30 s attempt, then a full one of our own.
         val CONNECT_RETRY = 1.seconds
         val LAST_CHANCE = 20.seconds
+        val FIRST_CONNECTION = 10.seconds
     }
 }

@@ -105,8 +105,7 @@ fun TrackerScreen(
     }
 }
 
-private val FIXED_IN_SETTINGS =
-    setOf(R.string.status_no_permission, R.string.notifications_denied, R.string.location_denied)
+private val FIXED_IN_SETTINGS = setOf(R.string.status_no_permission, R.string.notifications_denied)
 
 @Composable
 internal fun Problem(message: Int, onFix: (() -> Unit)?, fix: Int = R.string.open_settings) =

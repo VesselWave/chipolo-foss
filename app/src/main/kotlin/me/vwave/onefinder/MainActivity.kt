@@ -89,7 +89,9 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        if (savedInstanceState == null) handle(intent)
+        // Opening the app from the recent apps repeats the alert's intent, long after the tap on it.
+        val repeated = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !repeated) handle(intent)
     }
 
     override fun onNewIntent(intent: Intent) {

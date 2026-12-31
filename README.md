@@ -31,7 +31,7 @@ A minimal, offline, open-source Android companion app for the **Chipolo ONE** Bl
 - **Ring tracker** — start and stop loud ringing on your Chipolo ONE.
 - **Double-press to ring phone** — rings your phone on the alarm audio stream (audible even on silent) via high-priority notification with no custom audio/foreground service. Automatically toggles `doubleClickDisable` on the tracker hardware when turned off to save battery.
 - **Left-behind alerts** — tells you a minute or two after the link drops unexpectedly, so brief pocket/wall dropouts don't spam you, and cancels automatically if the tracker reconnects.
-- **Remember where it was** *(optional, off by default)* — saves this phone's position when the tracker connects or goes out of range, says how old and how precise it is, and opens it in your maps app. It is where the *phone* was, so the tracker is somewhere within Bluetooth range of it. Only the latest place is kept, only on this phone, and switching the setting off or releasing the tracker deletes it. One Finder sends it nowhere, but the maps app you open it in may. Android's own location service finds the position, and on most phones Google provides that service.
+- **Remember where it was** *(optional, off by default)* — saves this phone's position when the tracker connects or goes out of range, says how far to trust it, and opens it in your maps app. It is where the *phone* was, so the tracker is somewhere within Bluetooth range of it. Only the latest place is kept, only on this phone, and switching the setting off or releasing the tracker deletes it. One Finder sends it nowhere, but the maps app you open it in may. Android's own location service finds the position, and on most phones Google provides that service.
 - **Tracker diagnostics** — shows live connection state, last seen timestamp, firmware version, and hardware revision. It leaves out the raw battery reading, because the protocol does not define what it means.
 
 ---
@@ -86,7 +86,7 @@ Save your 32-hex key somewhere safe (like a password manager) so you never need 
 | --- | --- | --- |
 | `BLUETOOTH_CONNECT` | When pairing | Connect and talk to the chosen tracker |
 | `POST_NOTIFICATIONS` | Only when enabling an alert | Ring this phone and show Left-behind alerts |
-| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | Only when enabling *Remember where it was* | Save this phone's position when the tracker goes out of range, which mostly happens while the app is closed |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | Only when enabling *Remember where it was* | Save this phone's position when the tracker connects or goes out of range, which mostly happens while the app is closed |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` | Install-time | Read that one position at once: Android makes other background apps wait up to ten minutes |
 | `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` | Install-time | Keep the app bound via `PresenceService` while connected (no foreground service) |
 | `REQUEST_COMPANION_RUN_IN_BACKGROUND` | Install-time | Prevent Doze from delaying Left-behind alerts while paired |
@@ -123,7 +123,7 @@ Key battery and stability choices:
 - **No permanent foreground service:** `PresenceService` (`CompanionDeviceService`) keeps the process alive only while the tracker is connected.
 - **Fallback re-arm only while away:** Android drops pending `autoConnect` requests if it kills a background process, and Android's CDM presence scan can miss Chipolo's slow settled advertisements. `ReconnectSchedule` schedules a batched 15-minute `JobScheduler` re-arm **only when disconnected**, and cancels it immediately upon connect.
 - **Exponential backoff & rejected-key stop:** Rapidly flapping edge-of-range links back off from immediate → 1 s → 2 s → … → 5 min (`Backoff`). If the tracker rejects the key, background retries halt completely until you open the app.
-- **Tracker-side power savings:** Writes Chipolo's `550 ms` connection interval (`0x01B8`) and sets `doubleClickDisable` (`0x80`) when Find-my-phone is switched off.
+- **Tracker-side power savings:** Writes Chipolo's `550 ms` connection interval (`0x01B8`) and sets `doubleClickDisable` (`0x80`) when *Double-press to ring this phone* is switched off.
 
 ---
 

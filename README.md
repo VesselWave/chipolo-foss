@@ -31,7 +31,7 @@ A minimal, offline, open-source Android companion app for the **Chipolo ONE** Bl
 - **Ring tracker** — start and stop loud ringing on your Chipolo ONE.
 - **Double-press to ring phone** — rings your phone on the alarm audio stream (audible even on silent) via high-priority notification with no custom audio/foreground service. Automatically toggles `doubleClickDisable` on the tracker hardware when turned off to save battery.
 - **Left-behind alerts** — schedules a delayed check (~45–90 s) when the link drops unexpectedly so brief pocket/wall dropouts don't spam you, and cancels automatically if the tracker reconnects.
-- **Remember where it was** *(optional, off by default)* — saves this phone's position when the tracker connects or goes out of range, and opens it in your maps app. Only the latest place is kept, only on this phone, and switching the setting off deletes it.
+- **Remember where it was** *(optional, off by default)* — saves this phone's position when the tracker connects or goes out of range, says how old and how precise it is, and opens it in your maps app. It is where the *phone* was, so the tracker is somewhere within Bluetooth range of it. Only the latest place is kept, only on this phone, and switching the setting off or releasing the tracker deletes it. One Finder sends it nowhere, but the maps app you open it in may. Android's own location service finds the position, and on most phones Google provides that service.
 - **Tracker diagnostics** — shows live connection state, last seen timestamp, firmware version, hardware revision, and validated battery reading (`1..254`).
 
 ---
@@ -108,7 +108,7 @@ chipolo-foss/
 │   ├── PresenceService CompanionDeviceService binding while connected
 │   ├── Reconnect       Periodic JobScheduler re-arm (only while away) + boot/update receiver
 │   ├── Alerts          Alarm-stream notification & delayed LeftBehindJob
-│   ├── Places         One position per request + the short-lived RememberPlaceService (optional)
+│   ├── Places          One position per request + the short-lived RememberPlaceService (optional)
 │   └── TrackerStore    App-private DataStore with corruption recovery
 ├── tools/
 │   ├── fetch_key.py    Standalone stdlib Python script to fetch V4 keys from Chipolo API

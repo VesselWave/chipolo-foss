@@ -53,11 +53,11 @@ class Places(private val context: Context) {
         }
 
     /**
-     * Has [RememberPlaceService] save the current place. Returns false when Android refuses to start
-     * it, as it does without "all the time" access.
+     * Has [RememberPlaceService] save the current place. Returns false when Android would not let it
+     * run: without "all the time" access or with location off, starting it crashes the app.
      */
     fun startSaving(): Boolean {
-        if (!has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) return false
+        if (access != PlaceAccess.ALLOWED && access != PlaceAccess.APPROXIMATE) return false
         return try {
             context.startForegroundService(Intent(context, RememberPlaceService::class.java))
             true

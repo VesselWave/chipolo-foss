@@ -3,9 +3,12 @@
     <string name="app_name">One Finder</string>
 
     <string name="pair_title">Pair your Chipolo ONE</string>
-    <string name="pair_body">Double-press your Chipolo, wait for the beep, then tap the button below with the tracker next to your phone. No account is needed, and nothing leaves this phone unless you paste a key.</string>
+    <string name="pair_body">Double-press your Chipolo and wait for the beep. Then keep it next to your phone and tap the button.</string>
+    <string name="pair_privacy">One Finder has no accounts, and nothing leaves this phone.</string>
     <string name="key_label">Tracker key</string>
-    <string name="key_body">Only newer trackers need this: they accept the key the Chipolo app holds and nothing else. Paste it as 32 hex characters. Older trackers work without it.</string>
+    <string name="key_action">I have a tracker key</string>
+    <string name="key_body">Newer trackers accept only their own key: 32 characters, each 0–9 or a–f. It is stored in the Chipolo account the tracker was added to.</string>
+    <string name="key_help">How to get the key</string>
     <string name="pair_action">Find my tracker</string>
     <string name="pairing_connecting">Connecting… Double-press the tracker again if this takes more than a few seconds.</string>
     <string name="pairing_press">Connected. Double-press the tracker once more to confirm it is yours.</string>
@@ -54,16 +57,16 @@
     <string name="details">Firmware %1$s · Hardware %2$s · Battery reading %3$s</string>
     <string name="unknown">–</string>
 
-    <string name="error_locked">This tracker is locked to its owner. Remove it in the Chipolo app first, then pair it here.</string>
-    <string name="error_fixed_key">This tracker only accepts the key that Chipolo keeps for it online. Type that key above, then try again.</string>
-    <string name="error_wrong_key">That key was rejected by this tracker. Check what you pasted and try again.</string>
-    <string name="error_key_format">A key is 32 hex characters. Check what you pasted.</string>
+    <string name="error_locked">This tracker is locked to its owner. The owner has to remove it in the Chipolo app before you can pair it here.</string>
+    <string name="error_fixed_key">This is a newer tracker, so it needs its key. Enter the key above, then try again.</string>
+    <string name="error_wrong_key">The tracker did not accept this key. Check that the key belongs to this tracker.</string>
+    <string name="error_key_format">This is not a whole key. A key has 32 characters, each 0–9 or a–f.</string>
     <string name="error_press">The tracker was not double-pressed in time. Try again.</string>
     <string name="error_unsupported">That is not a Chipolo ONE.</string>
-    <string name="error_connection">The tracker did not answer. Hold its button until it beeps (up to 30 seconds) to restart it, then double-press it and try again.</string>
+    <string name="error_connection">The tracker did not answer. Keep it next to your phone, double-press it and try again. If that does not help, hold its button until it beeps (up to 30 seconds) to restart it.</string>
     <string name="error_no_permission">One Finder needs the “Nearby devices” permission to reach your tracker.</string>
     <string name="error_bluetooth_off">Bluetooth is off. Turn it on, then try again.</string>
-    <string name="error_chooser">No tracker was chosen.</string>
+    <string name="error_chooser">No tracker was chosen. If yours was not in the list, double-press it and try again.</string>
 
     <string name="channel_find_phone">Find my phone</string>
     <string name="channel_left_behind">Left-behind alerts</string>

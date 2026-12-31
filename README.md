@@ -73,8 +73,8 @@ Save your 32-hex key somewhere safe (like a password manager) so you never need 
 1. **Disable or uninstall the official Chipolo app** first (Android shares one BLE GATT link across apps, so two apps talking to the same tracker will fight over it).
 2. Double-press your Chipolo ONE and wait for the beep. *(If it won't connect, hold the button for ~30 seconds until it beeps to restart it.)*
 3. Open **One Finder**.
-   - **V4 tracker:** paste the 32-character hex key into **Tracker key** (colons, dashes, and spaces are accepted).
-   - **V3 tracker:** leave **Tracker key** blank.
+   - **V4 tracker:** tap **I have a tracker key** and paste the 32-character hex key (colons, dashes, and spaces are accepted).
+   - **V3 tracker:** no key is needed.
 4. Tap **Find my tracker** and pick your Chipolo in the Android system chooser.
 5. On a V3 tracker that already has an owner, double-press once more to confirm.
 

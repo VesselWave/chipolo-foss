@@ -6,11 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -72,7 +74,8 @@ fun TrackerScreen(
     // Kept here so it survives the permission prompt and the system's tracker picker.
     var key by rememberSaveable { mutableStateOf("") }
 
-    Scaffold { insets ->
+    // Includes the keyboard, so the button below the key field can be scrolled above it.
+    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 32.dp),
@@ -81,7 +84,13 @@ fun TrackerScreen(
             val pairing = state.pairing
             when {
                 pairing != null -> PairingProgress(pairing, controller::cancelPairing)
-                paired == Paired.NO -> PairPrompt(key, { key = it }, onPair)
+                paired == Paired.NO -> PairPrompt(
+                    key,
+                    state.message,
+                    onKey = { key = it; controller.showMessage(null) },
+                    onPair,
+                    onOpenSettings,
+                )
                 paired == Paired.YES -> {
                     TrackerStatus(state, settings.lastSeen, onFixPermission)
                     if (settings.rememberPlace && state.connection != Connection.CONNECTED) {
@@ -100,12 +109,15 @@ fun TrackerScreen(
                     Details(state)
                 }
             }
-            state.message?.let { Problem(it, onOpenSettings.takeIf { _ -> it in FIXED_IN_SETTINGS }) }
+            // PairPrompt shows it itself, next to its button.
+            if (paired == Paired.YES) {
+                state.message?.let { Problem(it, onOpenSettings.takeIf { _ -> it in FIXED_IN_SETTINGS }) }
+            }
         }
     }
 }
 
-private val FIXED_IN_SETTINGS =
+internal val FIXED_IN_SETTINGS =
     setOf(R.string.error_no_permission, R.string.notifications_denied, R.string.location_denied)
 
 @Composable

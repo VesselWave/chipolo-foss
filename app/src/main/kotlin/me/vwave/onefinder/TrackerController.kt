@@ -55,6 +55,7 @@ data class TrackerState(
     val hardware: String? = null,
     val battery: Int? = null,
     val alertsAllowed: Boolean = true,
+    val placeAccess: PlaceAccess = PlaceAccess.ALLOWED,
 )
 
 /** Owns the single connection to the tracker. All state changes happen on the main thread. */
@@ -62,6 +63,7 @@ class TrackerController(
     private val context: Context,
     val store: TrackerStore,
     val alerts: Alerts,
+    private val places: Places,
     private val scope: CoroutineScope,
 ) {
     private val reconnects = ReconnectSchedule(context)
@@ -172,13 +174,17 @@ class TrackerController(
             reconnects.stop()
             alerts.cancelLeftBehind()
             store.setLastSeen(System.currentTimeMillis())
+            rememberPlace()
             opened.events().collect(::onEvent)
         } finally {
             link.close()
             if (session != null) {
                 session = null
                 update { copy(sounding = false) }
-                withContext(NonCancellable) { store.setLastSeen(System.currentTimeMillis()) }
+                withContext(NonCancellable) {
+                    store.setLastSeen(System.currentTimeMillis())
+                    rememberPlace()
+                }
             }
         }
     }
@@ -226,7 +232,9 @@ class TrackerController(
         exclusiveJob?.cancel()
         exclusiveJob = scope.launch {
             connectionJob?.cancelAndJoin()
-            update { TrackerState(pairing = PairingStep.CONNECTING, alertsAllowed = alertsAllowed) }
+            update { TrackerState(
+                    pairing = PairingStep.CONNECTING, alertsAllowed = alertsAllowed, placeAccess = placeAccess,
+                ) }
             var paired = false
             try {
                 val key = given ?: PairingKey.generate()
@@ -293,8 +301,8 @@ class TrackerController(
         exclusiveJob?.cancel()
     }
 
-    /** Notification access can change in system settings at any time, so the screen asks on each visit. */
-    fun refreshAlertAccess() = update { copy(alertsAllowed = alerts.allowed) }
+    /** Access can change in system settings at any time, so the screen asks on each visit. */
+    fun refreshAccess() = update { copy(alertsAllowed = alerts.allowed, placeAccess = places.access) }
 
     fun showMessage(message: Int?) = update { copy(message = message) }
 
@@ -334,7 +342,7 @@ class TrackerController(
             val stillAway = withTimeoutOrNull(LAST_CHANCE) {
                 state.first { it.connection != Connection.SEARCHING }
             } == null
-            if (stillAway) alerts.showLeftBehind(lastSeen)
+            if (stillAway) alerts.showLeftBehind(lastSeen, hasPlace = settings.place?.matches(lastSeen) == true)
         }.invokeOnCompletion { done() }
     }
 
@@ -353,6 +361,28 @@ class TrackerController(
     fun setLeftBehind(on: Boolean) = scope.launch {
         store.setLeftBehind(on)
         if (!on) alerts.cancelLeftBehind()
+    }
+
+    fun setRememberPlace(on: Boolean) = scope.launch {
+        store.setRememberPlace(on)
+        // While the tracker is away, this phone's position is not the tracker's.
+        if (session != null) rememberPlace()
+    }
+
+    private suspend fun rememberPlace() {
+        if (!store.settings.first().rememberPlace) return
+        // Without the service it still works while the app is open.
+        if (!places.startSaving()) savePlace {}
+    }
+
+    /** Saves this phone's position, unless too much time passed since the tracker was with it. */
+    fun savePlace(done: () -> Unit) {
+        scope.launch {
+            if (!store.settings.first().rememberPlace) return@launch
+            val place = places.current() ?: return@launch
+            val seen = if (session != null) System.currentTimeMillis() else store.settings.first().lastSeen
+            if (seen != null && place.matches(seen)) store.setPlace(place)
+        }.invokeOnCompletion { done() }
     }
 
     fun hasBluetoothPermission() =

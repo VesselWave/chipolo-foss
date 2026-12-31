@@ -6,6 +6,9 @@ import android.companion.AssociationInfo
 import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
@@ -16,8 +19,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
+import androidx.core.net.toUri
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val controller get() = trackerController
@@ -36,7 +44,24 @@ class MainActivity : ComponentActivity() {
         if (granted && controller.alerts.allowed) afterNotificationsAllowed?.invoke()
         else controller.showMessage(R.string.notifications_denied)
         afterNotificationsAllowed = null
-        controller.refreshAlertAccess()
+        controller.refreshAccess()
+    }
+
+    private val locationPermission = registerForActivityResult(RequestMultiplePermissions()) { granted ->
+        controller.refreshAccess()
+        if (granted.values.none { it }) {
+            controller.showMessage(R.string.location_denied)
+        } else {
+            controller.setRememberPlace(true)
+            allowPlacesInBackground()
+        }
+    }
+
+    /** Without it the setting still works while the app is open, and the screen says so. */
+    private val backgroundLocationPermission = registerForActivityResult(RequestPermission()) {
+        controller.refreshAccess()
+        // Tries again to save the current place, which the trip to system settings can interrupt.
+        controller.setRememberPlace(true)
     }
 
     private var pairAfterPermission = false
@@ -58,9 +83,23 @@ class MainActivity : ComponentActivity() {
                     onOpenSettings = ::openAppSettings,
                     onFindPhone = { on -> withNotifications(on) { controller.setFindPhone(on) } },
                     onLeftBehind = { on -> withNotifications(on) { controller.setLeftBehind(on) } },
+                    onRememberPlace = ::setRememberPlace,
+                    onOpenLocationSettings = { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+                    onShowPlace = ::showPlace,
                 )
             }
         }
+        if (savedInstanceState == null) handle(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent) {
+        if (intent.action != ACTION_SHOW_PLACE) return
+        lifecycleScope.launch { controller.store.settings.first().place?.let(::showPlace) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -72,7 +111,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         controller.alerts.stopRingingPhone()
-        controller.refreshAlertAccess()
+        controller.refreshAccess()
         controller.retryNow()
     }
 
@@ -104,6 +143,31 @@ class MainActivity : ComponentActivity() {
         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    /** Android ignores a request for both at once: precise location first, then "all the time". */
+    private fun setRememberPlace(on: Boolean) {
+        controller.showMessage(null)
+        if (!on) controller.setRememberPlace(false)
+        else locationPermission.launch(
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+        )
+    }
+
+    /** Returns at once when it is already allowed, and otherwise opens the page in system settings. */
+    private fun allowPlacesInBackground() =
+        backgroundLocationPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+
+    private fun showPlace(place: Place) {
+        controller.showMessage(null)
+        val uri = place.geoUri(Uri.encode(getString(R.string.tracker_name)))
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri.toUri()))
+        } catch (_: ActivityNotFoundException) {
+            val coordinates = ClipData.newPlainText(getString(R.string.tracker_name), place.coordinates)
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(coordinates)
+            controller.showMessage(R.string.no_maps_app)
+        }
+    }
+
     /** The system scans and shows the picker, so the app only learns about the tracker you choose. */
     private fun chooseTracker() {
         val chipolo = ScanFilter.Builder().setServiceUuid(ParcelUuid(GattLink.shortUuid(CHIPOLO_SERVICE))).build()
@@ -125,9 +189,10 @@ class MainActivity : ComponentActivity() {
         getSystemService(CompanionDeviceManager::class.java).associate(request, mainExecutor, callback)
     }
 
-    private companion object {
-        const val CHIPOLO_SERVICE = 0xFE65
-        const val STATE_PAIR_AFTER_PERMISSION = "pair_after_permission"
-        const val STATE_TYPED_KEY = "typed_key"
+    companion object {
+        const val ACTION_SHOW_PLACE = "me.vwave.onefinder.SHOW_PLACE"
+        private const val CHIPOLO_SERVICE = 0xFE65
+        private const val STATE_PAIR_AFTER_PERMISSION = "pair_after_permission"
+        private const val STATE_TYPED_KEY = "typed_key"
     }
 }

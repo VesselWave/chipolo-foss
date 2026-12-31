@@ -7,7 +7,7 @@
 
 A minimal, offline, open-source Android companion app for the **Chipolo ONE** Bluetooth LE tracker.
 
-**No account. No location. No internet permission. No permanent foreground service. No Play Services.**
+**No account. Location only if you switch it on. No internet permission. No permanent foreground service. No Play Services.**
 
 > Not affiliated with or endorsed by Chipolo. Built for Android 17 (API 37) with Jetpack Compose, Material 3 dynamic color, and Android's modern `CompanionDeviceManager` + `BluetoothGattConnectionSettings` APIs.
 
@@ -18,9 +18,9 @@ A minimal, offline, open-source Android companion app for the **Chipolo ONE** Bl
 | | Official Chipolo (`5.14.1`) | One Finder |
 | --- | --- | --- |
 | **APK size** | ~54 MB | **2.3 MB** (R8 minified) |
-| **Declared permissions** | 30 (location, background location, camera, activity recognition, internet, ad IDs, wake lock, foreground services) | **5** (`BLUETOOTH_CONNECT`, `POST_NOTIFICATIONS`, + 3 install-time companion/boot permissions) |
+| **Declared permissions** | 30 (location, background location, camera, activity recognition, internet, ad IDs, wake lock, foreground services) | **10** (`BLUETOOTH_CONNECT`, `POST_NOTIFICATIONS`, 3 for the optional location setting, + 5 install-time) |
 | **Internet access** | Required (`INTERNET`) | **None** — 100% offline |
-| **Location / BLE scan permission** | Fine + Background Location + `BLUETOOTH_SCAN` | **None** — system `CompanionDeviceManager` picker handles scanning |
+| **Location / BLE scan permission** | Fine + Background Location + `BLUETOOTH_SCAN` | **None by default** — the system `CompanionDeviceManager` picker handles scanning; location is asked for only by *Remember where it was* |
 | **Background model** | Permanent foreground service + Google Play Services / Firebase | `CompanionDeviceService` presence + controller-offloaded `autoConnect` |
 | **Battery-friendly tracker tuning** | Always on | Writes `550 ms` BLE interval, disables tracker double-press when unused, exponential reconnect backoff |
 
@@ -31,6 +31,7 @@ A minimal, offline, open-source Android companion app for the **Chipolo ONE** Bl
 - **Ring tracker** — start and stop loud ringing on your Chipolo ONE.
 - **Double-press to ring phone** — rings your phone on the alarm audio stream (audible even on silent) via high-priority notification with no custom audio/foreground service. Automatically toggles `doubleClickDisable` on the tracker hardware when turned off to save battery.
 - **Left-behind alerts** — schedules a delayed check (~45–90 s) when the link drops unexpectedly so brief pocket/wall dropouts don't spam you, and cancels automatically if the tracker reconnects.
+- **Remember where it was** *(optional, off by default)* — saves this phone's position when the tracker connects or goes out of range, and opens it in your maps app. Only the latest place is kept, only on this phone, and switching the setting off deletes it.
 - **Tracker diagnostics** — shows live connection state, last seen timestamp, firmware version, hardware revision, and validated battery reading (`1..254`).
 
 ---
@@ -85,11 +86,13 @@ Save your 32-hex key somewhere safe (like a password manager) so you never need 
 | --- | --- | --- |
 | `BLUETOOTH_CONNECT` | When pairing | Connect and talk to the chosen tracker |
 | `POST_NOTIFICATIONS` | Only when enabling an alert | Show Find-my-phone and Left-behind alerts |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | Only when enabling *Remember where it was* | Save this phone's position when the tracker goes out of range, which mostly happens while the app is closed |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` | Install-time | Read that one position at once: Android makes other background apps wait up to ten minutes |
 | `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` | Install-time | Keep the app bound via `PresenceService` while connected (no foreground service) |
 | `REQUEST_COMPANION_RUN_IN_BACKGROUND` | Install-time | Prevent Doze from delaying Left-behind alerts while paired |
 | `RECEIVE_BOOT_COMPLETED` | Install-time | Re-arm `autoConnect` after a reboot or app update |
 
-No `INTERNET`, `ACCESS_*_LOCATION`, `BLUETOOTH_SCAN`, `FOREGROUND_SERVICE`, `WAKE_LOCK`, or `AD_ID` permissions exist in the manifest (even AndroidX's legacy dynamic-receiver permission is stripped via `tools:node="remove"`).
+No `INTERNET`, `BLUETOOTH_SCAN`, `WAKE_LOCK`, or `AD_ID` permissions exist in the manifest (even AndroidX's legacy dynamic-receiver permission is stripped via `tools:node="remove"`).
 
 ---
 
@@ -105,9 +108,11 @@ chipolo-foss/
 │   ├── PresenceService CompanionDeviceService binding while connected
 │   ├── Reconnect       Periodic JobScheduler re-arm (only while away) + boot/update receiver
 │   ├── Alerts          Alarm-stream notification & delayed LeftBehindJob
+│   ├── Places         One position per request + the short-lived RememberPlaceService (optional)
 │   └── TrackerStore    App-private DataStore with corruption recovery
 ├── tools/
 │   ├── fetch_key.py    Standalone stdlib Python script to fetch V4 keys from Chipolo API
+│   ├── fake_tracker.py Simulated Chipolo ONE for the Android emulator
 │   └── test_fetch_key.py  Unit tests for payload & state parsing
 └── docs/
     └── PROTOCOL.md     Full BLE GATT & HLV protocol reference
@@ -132,6 +137,13 @@ Requires **JDK 17+** and the **Android 17 (API 37)** SDK.
 
 # Run standalone Python key-helper unit tests
 python3 -m unittest discover -s tools -p 'test_*.py' -v
+```
+
+To try the app without hardware, start an Android 17 emulator and run a simulated tracker next to it (needs [uv](https://docs.astral.sh/uv/)). It can go out of range, be double-pressed, or belong to another app; see `--help`.
+
+```sh
+uv run tools/fake_tracker.py
+echo away | nc -w1 localhost 9870
 ```
 
 The release APK is written to `app/build/outputs/apk/release/app-release.apk`.

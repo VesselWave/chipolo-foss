@@ -17,6 +17,7 @@ class OneFinderApp : Application() {
             context = this,
             store = TrackerStore(this),
             alerts = alerts,
+            places = Places(this),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         )
     }

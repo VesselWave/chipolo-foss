@@ -4,11 +4,19 @@
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <uses-feature android:name="android.software.companion_device_setup" android:required="true" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
 
     <!-- Asked when pairing. The system does the scanning, so BLUETOOTH_SCAN and location are not needed. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Asked only when an alert is switched on. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Asked only when "Remember where it was" is switched on. The tracker is mostly lost while the app is closed. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Granted at install. Android delays the position by up to ten minutes without a short-lived service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- The rest are granted at install. This one lets the system keep the app alive while the tracker is connected. -->
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <!-- Exempts the app from Doze while a tracker is paired, so the left-behind alert is not held back. -->
@@ -61,6 +69,11 @@
             android:name=".ReconnectJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".RememberPlaceService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <receiver
             android:name=".RestartReceiver"

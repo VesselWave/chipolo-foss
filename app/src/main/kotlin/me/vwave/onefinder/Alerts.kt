@@ -18,7 +18,7 @@ import java.util.Date
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-/** The two notifications the app can post, and the delayed job behind the left-behind one. */
+/** The notifications the app can post, and the delayed job behind the left-behind one. */
 class Alerts(private val context: Context) {
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private val jobs = context.getSystemService(JobScheduler::class.java)
@@ -40,7 +40,10 @@ class Alerts(private val context: Context) {
         val leftBehind = NotificationChannel(
             LEFT_BEHIND, context.getString(R.string.channel_left_behind), NotificationManager.IMPORTANCE_HIGH,
         )
-        notifications.createNotificationChannels(listOf(findPhone, leftBehind))
+        val savingPlace = NotificationChannel(
+            SAVING_PLACE, context.getString(R.string.place_title), NotificationManager.IMPORTANCE_LOW,
+        )
+        notifications.createNotificationChannels(listOf(findPhone, leftBehind, savingPlace))
     }
 
     /** False when notifications, or either of the two channels, are switched off in system settings. */
@@ -77,15 +80,22 @@ class Alerts(private val context: Context) {
         notifications.cancel(LEFT_BEHIND_ID)
     }
 
-    fun showLeftBehind(lastSeen: Long) {
+    fun showLeftBehind(lastSeen: Long, hasPlace: Boolean) {
         val time = DateFormat.getTimeFormat(context).format(Date(lastSeen))
-        notifications.notify(
-            LEFT_BEHIND_ID,
-            builder(LEFT_BEHIND, R.string.notification_left_behind)
-                .setContentText(context.getString(R.string.notification_left_behind_body, time))
-                .build(),
-        )
+        val notification = builder(LEFT_BEHIND, R.string.notification_left_behind)
+            .setContentText(context.getString(R.string.notification_left_behind_body, time))
+        if (hasPlace) {
+            notification.addAction(
+                Notification.Action.Builder(
+                    null, context.getString(R.string.show_place), openApp(MainActivity.ACTION_SHOW_PLACE),
+                ).build(),
+            )
+        }
+        notifications.notify(LEFT_BEHIND_ID, notification.build())
     }
+
+    /** Android requires this one for [RememberPlaceService], but shows it only if that takes over ten seconds. */
+    fun savingPlace(): Notification = builder(SAVING_PLACE, R.string.notification_saving_place).build()
 
     private fun builder(channel: String, title: Int) = Notification.Builder(context, channel)
         .setSmallIcon(R.drawable.ic_tracker)
@@ -93,15 +103,17 @@ class Alerts(private val context: Context) {
         .setContentIntent(openApp())
         .setAutoCancel(true)
 
-    private fun openApp() = PendingIntent.getActivity(
-        context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+    private fun openApp(action: String? = null) = PendingIntent.getActivity(
+        context, 0, Intent(context, MainActivity::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private companion object {
-        const val FIND_PHONE = "find_phone"
-        const val LEFT_BEHIND = "left_behind"
-        const val FIND_PHONE_ID = 1
-        const val LEFT_BEHIND_ID = 2
+    companion object {
+        const val SAVING_PLACE_ID = 4
+        private const val FIND_PHONE = "find_phone"
+        private const val LEFT_BEHIND = "left_behind"
+        private const val SAVING_PLACE = "saving_place"
+        private const val FIND_PHONE_ID = 1
+        private const val LEFT_BEHIND_ID = 2
     }
 }
 

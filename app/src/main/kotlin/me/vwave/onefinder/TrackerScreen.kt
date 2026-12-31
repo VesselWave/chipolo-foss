@@ -13,14 +13,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -37,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -63,6 +59,9 @@ fun TrackerScreen(
     onOpenSettings: () -> Unit,
     onFindPhone: (Boolean) -> Unit,
     onLeftBehind: (Boolean) -> Unit,
+    onRememberPlace: (Boolean) -> Unit,
+    onOpenLocationSettings: () -> Unit,
+    onShowPlace: (Place) -> Unit,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val settings by controller.store.settings.collectAsStateWithLifecycle(Settings())
@@ -85,6 +84,9 @@ fun TrackerScreen(
                 paired == Paired.NO -> PairPrompt(key, { key = it }, onPair)
                 paired == Paired.YES -> {
                     TrackerStatus(state, settings.lastSeen, onFixPermission)
+                    if (settings.rememberPlace && state.connection != Connection.CONNECTED) {
+                        LastPlace(settings.place, settings.lastSeen, onShowPlace)
+                    }
                     RingButton(state, controller::setSound)
                     Spacer(Modifier.height(8.dp))
                     AlertToggle(R.string.find_phone_title, R.string.find_phone_body, settings.findPhone, onFindPhone)
@@ -93,6 +95,7 @@ fun TrackerScreen(
                     )
                     val alertsWanted = settings.findPhone || settings.leftBehind
                     if (alertsWanted && !state.alertsAllowed) Problem(R.string.alerts_blocked, onOpenSettings)
+                    PlaceToggle(settings.rememberPlace, state.placeAccess, onRememberPlace, onOpenLocationSettings)
                     ReleaseButton(state.connection == Connection.CONNECTED, state.fixedKey, controller::release)
                     Details(state)
                 }
@@ -102,47 +105,21 @@ fun TrackerScreen(
     }
 }
 
-private val FIXED_IN_SETTINGS = setOf(R.string.status_no_permission, R.string.notifications_denied)
+private val FIXED_IN_SETTINGS =
+    setOf(R.string.status_no_permission, R.string.notifications_denied, R.string.location_denied)
 
 @Composable
-private fun Problem(message: Int, onOpenSettings: (() -> Unit)?) {
+internal fun Problem(message: Int, onFix: (() -> Unit)?, fix: Int = R.string.open_settings) =
+    Problem(stringResource(message), onFix, fix)
+
+@Composable
+internal fun Problem(message: String, onFix: (() -> Unit)?, fix: Int) {
     Text(
-        stringResource(message),
+        message,
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.error,
     )
-    if (onOpenSettings != null) OutlinedButton(onOpenSettings) { Text(stringResource(R.string.open_settings)) }
-}
-
-@Composable
-private fun PairPrompt(key: String, onKey: (String) -> Unit, onPair: (String) -> Unit) {
-    Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.headlineMedium)
-    Text(stringResource(R.string.pair_body), style = MaterialTheme.typography.bodyLarge)
-    OutlinedTextField(
-        key,
-        onKey,
-        Modifier.fillMaxWidth(),
-        label = { Text(stringResource(R.string.key_label)) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-    )
-    Text(stringResource(R.string.key_body), style = MaterialTheme.typography.bodySmall)
-    Button({ onPair(key) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.pair_action)) }
-}
-
-@Composable
-private fun PairingProgress(step: PairingStep, onCancel: () -> Unit) {
-    val message = when (step) {
-        PairingStep.CONNECTING -> R.string.pairing_connecting
-        PairingStep.WAITING_FOR_PRESS -> R.string.pairing_press
-    }
-    CircularProgressIndicator()
-    Text(
-        stringResource(message),
-        Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
-        style = MaterialTheme.typography.headlineSmall,
-    )
-    TextButton(onCancel) { Text(stringResource(R.string.cancel)) }
+    if (onFix != null) OutlinedButton(onFix) { Text(stringResource(fix)) }
 }
 
 @Composable
@@ -163,10 +140,7 @@ private fun TrackerStatus(state: TrackerState, lastSeen: Long?, onFixPermission:
         else MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (state.connection != Connection.CONNECTED && lastSeen != null) {
-        val time = DateUtils.getRelativeDateTimeString(
-            LocalContext.current, lastSeen, DateUtils.MINUTE_IN_MILLIS, DateUtils.WEEK_IN_MILLIS, 0,
-        )
-        Text(stringResource(R.string.last_seen, time), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.last_seen, relativeTime(lastSeen)), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (state.connection == Connection.NO_PERMISSION) {
         OutlinedButton(onFixPermission) { Text(stringResource(R.string.fix_permission)) }
@@ -188,7 +162,7 @@ private fun RingButton(state: TrackerState, onSound: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun AlertToggle(title: Int, body: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun AlertToggle(title: Int, body: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 8.dp),
@@ -206,6 +180,11 @@ private fun AlertToggle(title: Int, body: Int, checked: Boolean, onChange: (Bool
         Switch(checked, onCheckedChange = null)
     }
 }
+
+@Composable
+internal fun relativeTime(time: Long): String = DateUtils.getRelativeDateTimeString(
+    LocalContext.current, time, DateUtils.MINUTE_IN_MILLIS, DateUtils.WEEK_IN_MILLIS, 0,
+).toString()
 
 @Composable
 private fun ReleaseButton(connected: Boolean, fixedKey: Boolean, onRelease: () -> Unit) {

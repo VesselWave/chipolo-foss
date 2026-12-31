@@ -32,6 +32,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import me.vwave.onefinder.protocol.PairingKey
 
 class MainActivity : ComponentActivity() {
     private val controller get() = trackerController
@@ -171,7 +172,7 @@ class MainActivity : ComponentActivity() {
 
     private fun withBluetooth(pair: Boolean, typedKey: String = this.typedKey) {
         controller.showMessage(null)
-        if (pair && typedKey.isNotBlank() && me.vwave.onefinder.protocol.PairingKey.parse(typedKey) == null) {
+        if (pair && typedKey.isNotBlank() && PairingKey.parse(typedKey) == null) {
             controller.showMessage(R.string.error_key_format)
             return
         }
@@ -195,7 +196,6 @@ class MainActivity : ComponentActivity() {
 
     /** Android ignores a request for both at once: precise location first, then "all the time". */
     private fun setRememberPlace(on: Boolean) {
-        controller.showMessage(null)
         if (!on) controller.setRememberPlace(false)
         else launchLocation(Manifest.permission.ACCESS_FINE_LOCATION) {
             locationPermission.launch(arrayOf(it, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -217,7 +217,6 @@ class MainActivity : ComponentActivity() {
         !shouldShowRequestPermissionRationale(permission)
 
     private fun showPlace(place: Place) {
-        controller.showMessage(null)
         val uri = place.geoUri(Uri.encode(getString(R.string.tracker_name)))
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri.toUri()))

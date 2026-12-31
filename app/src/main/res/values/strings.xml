@@ -59,15 +59,15 @@
     <string name="allow_in_settings">Allow location in settings</string>
     <string name="allow_in_settings_body">Android may not ask again, but you can still allow it. In system settings, choose Permissions, then Location, then “%1$s”, and keep precise location on.</string>
     <string name="next">Continue</string>
-    <string name="alerts_blocked">Notifications are off in system settings, so alerts cannot reach you.</string>
+    <string name="alerts_blocked">Notifications are off in system settings, so this phone cannot ring or alert you.</string>
     <string name="alert_blocked">“%1$s” is off in system settings, so it cannot reach you.</string>
     <string name="open_settings">Open settings</string>
 
     <string name="release">Release tracker</string>
     <string name="release_title">Release this tracker?</string>
     <string name="release_confirm_connected">One Finder will forget the tracker and turn off its alerts. The tracker will be free to pair with any app.</string>
-    <string name="release_confirm_fixed_key">One Finder will forget the tracker and its key, and turn off its alerts. To pair it again you will need the same key, so make sure you still have it.</string>
-    <string name="release_confirm_away">One Finder will forget the tracker and turn off its alerts. To pair it again, double-press it when asked, or enter its key if you needed one before.</string>
+    <string name="release_confirm_fixed_key">One Finder will forget the tracker, its key and any saved place, and turn off its alerts. To pair it again you will need the same key, so make sure you still have it.</string>
+    <string name="release_confirm_away">One Finder will forget the tracker and any saved place, and turn off its alerts. To pair it again, double-press it when asked, or enter its key if you needed one before.</string>
     <string name="details">Firmware %1$s · Hardware %2$s</string>
 
     <string name="error_locked">This tracker is locked to its owner. The owner has to remove it in the Chipolo app before you can pair it here.</string>

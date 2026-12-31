@@ -104,6 +104,8 @@ class TrackerController(
                             showMessage(R.string.error_bluetooth_off)
                         }
                         update { copy(connection = Connection.BLUETOOTH_OFF) }
+                        // Schedules the fallback, which was off while the tracker was connected.
+                        start()
                     }
                 }
             }
@@ -322,7 +324,7 @@ class TrackerController(
         }
     }
 
-    /** Pairing closes its link and [start] opens a new one. "Not nearby" in between would look like a failure. */
+    /** Pairing closes its link and [start] opens a new one. "Not connected" in between would look like a failure. */
     private suspend fun showPairedUntilConnected() {
         withTimeoutOrNull(FIRST_CONNECTION) { state.first { it.connection != Connection.SEARCHING } }
         update { copy(pairing = null) }

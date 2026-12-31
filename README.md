@@ -30,9 +30,9 @@ A minimal, offline, open-source Android companion app for the **Chipolo ONE** Bl
 
 - **Ring tracker** — start and stop loud ringing on your Chipolo ONE.
 - **Double-press to ring phone** — rings your phone on the alarm audio stream (audible even on silent) via high-priority notification with no custom audio/foreground service. Automatically toggles `doubleClickDisable` on the tracker hardware when turned off to save battery.
-- **Left-behind alerts** — schedules a delayed check (~45–90 s) when the link drops unexpectedly so brief pocket/wall dropouts don't spam you, and cancels automatically if the tracker reconnects.
+- **Left-behind alerts** — tells you 65–110 s after the link drops unexpectedly, so brief pocket/wall dropouts don't spam you, and cancels automatically if the tracker reconnects.
 - **Remember where it was** *(optional, off by default)* — saves this phone's position when the tracker connects or goes out of range, and opens it in your maps app. Only the latest place is kept, only on this phone, and switching the setting off deletes it.
-- **Tracker diagnostics** — shows live connection state, last seen timestamp, firmware version, hardware revision, and validated battery reading (`1..254`).
+- **Tracker diagnostics** — shows live connection state, last seen timestamp, firmware version, and hardware revision. It leaves out the raw battery reading, because the protocol does not define what it means.
 
 ---
 
@@ -85,7 +85,7 @@ Save your 32-hex key somewhere safe (like a password manager) so you never need 
 | Permission | When requested | Purpose |
 | --- | --- | --- |
 | `BLUETOOTH_CONNECT` | When pairing | Connect and talk to the chosen tracker |
-| `POST_NOTIFICATIONS` | Only when enabling an alert | Show Find-my-phone and Left-behind alerts |
+| `POST_NOTIFICATIONS` | Only when enabling an alert | Ring this phone and show Left-behind alerts |
 | `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | Only when enabling *Remember where it was* | Save this phone's position when the tracker goes out of range, which mostly happens while the app is closed |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` | Install-time | Read that one position at once: Android makes other background apps wait up to ten minutes |
 | `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` | Install-time | Keep the app bound via `PresenceService` while connected (no foreground service) |

@@ -43,18 +43,21 @@ import kotlin.time.Duration.Companion.seconds
 
 enum class Connection { SEARCHING, CONNECTED, BLUETOOTH_OFF, NO_PERMISSION, KEY_REJECTED }
 
+/** [CHANGING] lasts until the tracker answers, which takes a second or more. */
+enum class Sound { OFF, CHANGING, ON }
+
 enum class PairingStep { CONNECTING, WAITING_FOR_PRESS }
 
 data class TrackerState(
     val connection: Connection = Connection.SEARCHING,
     val pairing: PairingStep? = null,
     val message: Int? = null,
-    val sounding: Boolean = false,
+    val sound: Sound = Sound.OFF,
+    val soundFailed: Boolean = false,
     val fixedKey: Boolean = false,
     val firmware: String? = null,
     val hardware: String? = null,
-    val battery: Int? = null,
-    val alertsAllowed: Boolean = true,
+    val blockedAlerts: Set<Alert> = emptySet(),
     val placeAccess: PlaceAccess = PlaceAccess.ALLOWED,
 )
 
@@ -180,7 +183,7 @@ class TrackerController(
             link.close()
             if (session != null) {
                 session = null
-                update { copy(sounding = false) }
+                update { copy(sound = Sound.OFF, soundFailed = false) }
                 withContext(NonCancellable) {
                     store.setLastSeen(System.currentTimeMillis())
                     rememberPlace()
@@ -199,8 +202,12 @@ class TrackerController(
     private suspend fun onEvent(event: TrackerEvent) {
         when (event) {
             TrackerEvent.DoublePressed -> if (store.settings.first().findPhone) alerts.ringPhone()
-            is TrackerEvent.Sounding -> update { copy(sounding = event.on) }
-            is TrackerEvent.Battery -> update { copy(battery = event.reading) }
+            // While a change is on its way, [setSound] waits for the answer to that instead.
+            is TrackerEvent.Sounding -> if (state.value.sound != Sound.CHANGING) {
+                update { copy(sound = if (event.on) Sound.ON else Sound.OFF) }
+            }
+            // Not shown: nothing defines what the reading means, so it would only raise questions.
+            is TrackerEvent.Battery -> Unit
             is TrackerEvent.Firmware -> update { copy(firmware = event.version) }
             is TrackerEvent.Hardware -> update { copy(hardware = event.revision) }
         }
@@ -208,15 +215,24 @@ class TrackerController(
 
     fun setSound(on: Boolean) {
         val current = session ?: return
+        val before = state.value.sound
+        if (before == Sound.CHANGING) return
+        update { copy(sound = Sound.CHANGING, soundFailed = false) }
         scope.launch {
-            try {
+            val changed = try {
                 if (on) current.startSound() else current.stopSound()
-                update { copy(sounding = on) }
+                true
             } catch (e: IOException) {
                 Log.i(TAG, "Could not change the sound: ${e.message}")
+                false
             } catch (e: ProtocolException) {
                 Log.w(TAG, "Could not change the sound", e)
+                false
             }
+            // A dropped link already reset the sound, and the screen shows the drop itself.
+            if (session !== current) return@launch
+            val now = if (on) Sound.ON else Sound.OFF
+            update { copy(sound = if (changed) now else before, soundFailed = !changed) }
         }
     }
 
@@ -233,7 +249,7 @@ class TrackerController(
         exclusiveJob = scope.launch {
             connectionJob?.cancelAndJoin()
             update { TrackerState(
-                    pairing = PairingStep.CONNECTING, alertsAllowed = alertsAllowed, placeAccess = placeAccess,
+                    pairing = PairingStep.CONNECTING, blockedAlerts = blockedAlerts, placeAccess = placeAccess,
                 ) }
             var paired = false
             try {
@@ -302,7 +318,13 @@ class TrackerController(
     }
 
     /** Access can change in system settings at any time, so the screen asks on each visit. */
-    fun refreshAccess() = update { copy(alertsAllowed = alerts.allowed, placeAccess = places.access) }
+    fun refreshAccess() = update {
+        copy(
+            blockedAlerts = alerts.blocked,
+            placeAccess = places.access,
+            message = message.takeUnless { it == R.string.status_no_permission && hasBluetoothPermission() },
+        )
+    }
 
     fun showMessage(message: Int?) = update { copy(message = message) }
 

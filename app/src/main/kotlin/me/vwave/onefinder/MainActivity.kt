@@ -1,6 +1,7 @@
 package me.vwave.onefinder
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.le.ScanFilter
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
@@ -11,6 +12,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.IntentSender
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelUuid
@@ -29,7 +31,6 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val controller get() = trackerController
-    private var afterNotificationsAllowed: (() -> Unit)? = null
 
     private val chooser = registerForActivityResult(StartIntentSenderForResult()) { result ->
         if (result.resultCode != RESULT_OK) controller.showMessage(R.string.error_chooser)
@@ -39,13 +40,7 @@ class MainActivity : ComponentActivity() {
         if (!granted) controller.showMessage(R.string.status_no_permission) else continueWithBluetooth()
     }
 
-    private val notificationPermission = registerForActivityResult(RequestPermission()) { granted ->
-        // The permission can be on while a channel is off, so check what counts.
-        if (granted && controller.alerts.allowed) afterNotificationsAllowed?.invoke()
-        else controller.showMessage(R.string.notifications_denied)
-        afterNotificationsAllowed = null
-        controller.refreshAccess()
-    }
+    private val notificationPermission = registerForActivityResult(RequestPermission()) { controller.refreshAccess() }
 
     private val locationPermission = registerForActivityResult(RequestMultiplePermissions()) { granted ->
         controller.refreshAccess()
@@ -80,9 +75,17 @@ class MainActivity : ComponentActivity() {
                     controller = controller,
                     onPair = { key -> withBluetooth(pair = true, typedKey = key) },
                     onFixPermission = { withBluetooth(pair = false) },
+                    onTurnOnBluetooth = ::turnOnBluetooth,
                     onOpenSettings = ::openAppSettings,
-                    onFindPhone = { on -> withNotifications(on) { controller.setFindPhone(on) } },
-                    onLeftBehind = { on -> withNotifications(on) { controller.setLeftBehind(on) } },
+                    onOpenNotificationSettings = ::openNotificationSettings,
+                    onFindPhone = { on ->
+                        controller.setFindPhone(on)
+                        if (on) allowNotifications()
+                    },
+                    onLeftBehind = { on ->
+                        controller.setLeftBehind(on)
+                        if (on) allowNotifications()
+                    },
                     onRememberPlace = ::setRememberPlace,
                     onOpenLocationSettings = { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
                     onShowPlace = ::showPlace,
@@ -121,6 +124,19 @@ class MainActivity : ComponentActivity() {
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
     )
 
+    private fun openNotificationSettings() = startActivity(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+    )
+
+    /** Android asks the person to confirm, and lets only apps with the nearby devices permission ask. */
+    private fun turnOnBluetooth() {
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+            startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        } else {
+            withBluetooth(pair = false)
+        }
+    }
+
     private fun withBluetooth(pair: Boolean, typedKey: String = this.typedKey) {
         controller.showMessage(null)
         if (pair && typedKey.isNotBlank() && me.vwave.onefinder.protocol.PairingKey.parse(typedKey) == null) {
@@ -137,12 +153,8 @@ class MainActivity : ComponentActivity() {
         if (pairAfterPermission) chooseTracker() else controller.start()
     }
 
-    private fun withNotifications(turningOn: Boolean, action: () -> Unit) {
-        controller.showMessage(null)
-        if (!turningOn || controller.alerts.allowed) return action()
-        afterNotificationsAllowed = action
-        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
+    /** The alert is on either way. While notifications are off, the screen says that it cannot reach the person. */
+    private fun allowNotifications() = notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
 
     /** Android ignores a request for both at once: precise location first, then "all the time". */
     private fun setRememberPlace(on: Boolean) {

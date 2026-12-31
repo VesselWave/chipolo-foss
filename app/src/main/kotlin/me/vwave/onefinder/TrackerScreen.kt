@@ -16,6 +16,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -27,6 +28,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -36,10 +38,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 
 @Composable
@@ -56,7 +63,9 @@ fun TrackerScreen(
     controller: TrackerController,
     onPair: (String) -> Unit,
     onFixPermission: () -> Unit,
+    onTurnOnBluetooth: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onFindPhone: (Boolean) -> Unit,
     onLeftBehind: (Boolean) -> Unit,
     onRememberPlace: (Boolean) -> Unit,
@@ -71,6 +80,7 @@ fun TrackerScreen(
     val paired by pairedFlow.collectAsStateWithLifecycle(Paired.LOADING)
     // Kept here so it survives the permission prompt and the system's tracker picker.
     var key by rememberSaveable { mutableStateOf("") }
+    var releasing by rememberSaveable { mutableStateOf(false) }
 
     Scaffold { insets ->
         Column(
@@ -83,30 +93,47 @@ fun TrackerScreen(
                 pairing != null -> PairingProgress(pairing, controller::cancelPairing)
                 paired == Paired.NO -> PairPrompt(key, { key = it }, onPair)
                 paired == Paired.YES -> {
-                    TrackerStatus(state, settings.lastSeen, onFixPermission)
+                    TrackerStatus(state, settings.lastSeen)
                     if (settings.rememberPlace && state.connection != Connection.CONNECTED) {
                         LastPlace(settings.place, settings.lastSeen, onShowPlace)
                     }
-                    RingButton(state, controller::setSound)
+                    when (state.connection) {
+                        Connection.CONNECTED, Connection.SEARCHING -> RingButton(state, controller::setSound)
+                        Connection.BLUETOOTH_OFF -> MainButton(R.string.turn_on_bluetooth, onTurnOnBluetooth)
+                        Connection.NO_PERMISSION ->
+                            // Android stops asking after two refusals, so after one the button opens settings.
+                            if (state.message == R.string.status_no_permission) {
+                                MainButton(R.string.open_settings, onOpenSettings)
+                            } else {
+                                MainButton(R.string.fix_permission, onFixPermission)
+                            }
+                        Connection.KEY_REJECTED -> MainButton(R.string.release, { releasing = true })
+                    }
+                    if (state.soundFailed) Problem(R.string.sound_failed, onFix = null)
                     Spacer(Modifier.height(8.dp))
                     AlertToggle(R.string.find_phone_title, R.string.find_phone_body, settings.findPhone, onFindPhone)
                     AlertToggle(
                         R.string.left_behind_title, R.string.left_behind_body, settings.leftBehind, onLeftBehind,
                     )
-                    val alertsWanted = settings.findPhone || settings.leftBehind
-                    if (alertsWanted && !state.alertsAllowed) Problem(R.string.alerts_blocked, onOpenSettings)
+                    BlockedAlerts(settings, state.blockedAlerts, onOpenNotificationSettings)
                     PlaceToggle(settings.rememberPlace, state.placeAccess, onRememberPlace, onOpenLocationSettings)
-                    ReleaseButton(state.connection == Connection.CONNECTED, state.fixedKey, controller::release)
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Details(state)
+                    if (state.connection != Connection.KEY_REJECTED) {
+                        OutlinedButton({ releasing = true }) { Text(stringResource(R.string.release)) }
+                    }
+                    if (releasing) ReleaseDialog(state, { releasing = false }, controller::release)
                 }
             }
-            state.message?.let { Problem(it, onOpenSettings.takeIf { _ -> it in FIXED_IN_SETTINGS }) }
+            // With a paired tracker, its status already says that the permission is off.
+            state.message?.takeUnless { paired == Paired.YES && it == R.string.status_no_permission }
+                ?.let { Problem(it, onOpenSettings.takeIf { _ -> it in FIXED_IN_SETTINGS }) }
         }
     }
 }
 
 private val FIXED_IN_SETTINGS =
-    setOf(R.string.status_no_permission, R.string.notifications_denied, R.string.location_denied)
+    setOf(R.string.status_no_permission, R.string.location_denied)
 
 @Composable
 internal fun Problem(message: Int, onFix: (() -> Unit)?, fix: Int = R.string.open_settings) =
@@ -123,15 +150,19 @@ internal fun Problem(message: String, onFix: (() -> Unit)?, fix: Int) {
 }
 
 @Composable
-private fun TrackerStatus(state: TrackerState, lastSeen: Long?, onFixPermission: () -> Unit) {
+private fun TrackerStatus(state: TrackerState, lastSeen: Long?) {
     val status = when (state.connection) {
-        Connection.CONNECTED -> R.string.status_connected
+        Connection.CONNECTED -> if (state.sound == Sound.ON) R.string.status_ringing else R.string.status_connected
         Connection.SEARCHING -> R.string.status_searching
         Connection.BLUETOOTH_OFF -> R.string.status_bluetooth_off
         Connection.NO_PERMISSION -> R.string.status_no_permission
         Connection.KEY_REJECTED -> R.string.status_key_rejected
     }
-    Text(stringResource(R.string.tracker_name), style = MaterialTheme.typography.headlineMedium)
+    Text(
+        stringResource(R.string.tracker_name),
+        Modifier.semantics { heading() },
+        style = MaterialTheme.typography.headlineMedium,
+    )
     Text(
         stringResource(status),
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -142,23 +173,44 @@ private fun TrackerStatus(state: TrackerState, lastSeen: Long?, onFixPermission:
     if (state.connection != Connection.CONNECTED && lastSeen != null) {
         Text(stringResource(R.string.last_seen, relativeTime(lastSeen)), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (state.connection == Connection.NO_PERMISSION) {
-        OutlinedButton(onFixPermission) { Text(stringResource(R.string.fix_permission)) }
+    val hint = when (state.connection) {
+        Connection.CONNECTED, Connection.BLUETOOTH_OFF -> return
+        Connection.SEARCHING -> R.string.hint_searching
+        Connection.NO_PERMISSION -> R.string.hint_no_permission
+        Connection.KEY_REJECTED -> R.string.hint_key_rejected
     }
+    Text(stringResource(hint))
 }
 
 @Composable
 private fun RingButton(state: TrackerState, onSound: (Boolean) -> Unit) {
-    Button(
-        onClick = { onSound(!state.sounding) },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-        enabled = state.connection == Connection.CONNECTED,
-    ) {
-        Text(
-            stringResource(if (state.sounding) R.string.stop_ringing else R.string.ring),
-            style = MaterialTheme.typography.titleLarge,
-        )
+    val label = when (state.sound) {
+        Sound.OFF -> R.string.ring
+        Sound.CHANGING -> R.string.sound_changing
+        Sound.ON -> R.string.stop_ringing
     }
+    MainButton(label, { onSound(state.sound == Sound.OFF) }, enabled = state.connection == Connection.CONNECTED)
+}
+
+/** The one thing to do now: ring the tracker, or fix what keeps it from connecting. */
+@Composable
+private fun MainButton(label: Int, onClick: () -> Unit, enabled: Boolean = true) =
+    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 72.dp), enabled) {
+        Text(stringResource(label), style = MaterialTheme.typography.titleLarge)
+    }
+
+@Composable
+private fun BlockedAlerts(settings: Settings, blocked: Set<Alert>, onOpenNotificationSettings: () -> Unit) {
+    val silent = listOfNotNull(
+        Alert.FIND_PHONE.takeIf { settings.findPhone },
+        Alert.LEFT_BEHIND.takeIf { settings.leftBehind },
+    ).filter { it in blocked }
+    val message = when {
+        silent.isEmpty() -> return
+        blocked.containsAll(Alert.entries) -> stringResource(R.string.alerts_blocked)
+        else -> stringResource(R.string.alert_blocked, stringResource(silent.single().title))
+    }
+    Problem(message, onOpenNotificationSettings, R.string.open_settings)
 }
 
 @Composable
@@ -181,40 +233,50 @@ internal fun AlertToggle(title: Int, body: Int, checked: Boolean, onChange: (Boo
     }
 }
 
+/** Keeps itself up to date while it is on screen. */
 @Composable
-internal fun relativeTime(time: Long): String = DateUtils.getRelativeDateTimeString(
-    LocalContext.current, time, DateUtils.MINUTE_IN_MILLIS, DateUtils.WEEK_IN_MILLIS, 0,
-).toString()
-
-@Composable
-private fun ReleaseButton(connected: Boolean, fixedKey: Boolean, onRelease: () -> Unit) {
-    var asking by rememberSaveable { mutableStateOf(false) }
-    TextButton({ asking = true }) { Text(stringResource(R.string.release)) }
-    if (!asking) return
-    val body = when {
-        fixedKey -> R.string.release_confirm_fixed_key
-        connected -> R.string.release_confirm_connected
-        else -> R.string.release_confirm_away
+internal fun relativeTime(time: Long): String {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val now by produceState(System.currentTimeMillis(), time, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = System.currentTimeMillis()
+                delay(DateUtils.MINUTE_IN_MILLIS - (value - time).mod(DateUtils.MINUTE_IN_MILLIS))
+            }
+        }
     }
-    AlertDialog(
-        onDismissRequest = { asking = false },
-        title = { Text(stringResource(R.string.release)) },
-        text = { Text(stringResource(body)) },
-        confirmButton = {
-            TextButton({ asking = false; onRelease() }) { Text(stringResource(R.string.release)) }
-        },
-        dismissButton = { TextButton({ asking = false }) { Text(stringResource(R.string.cancel)) } },
-    )
+    if (now - time < DateUtils.MINUTE_IN_MILLIS) return stringResource(R.string.just_now)
+    val context = LocalContext.current
+    return remember(now, context) {
+        DateUtils.getRelativeDateTimeString(
+            context, time, DateUtils.MINUTE_IN_MILLIS, DateUtils.WEEK_IN_MILLIS, 0,
+        ).toString()
+    }
 }
 
 @Composable
+private fun ReleaseDialog(state: TrackerState, onDismiss: () -> Unit, onRelease: () -> Unit) {
+    val body = when {
+        state.fixedKey -> R.string.release_confirm_fixed_key
+        state.connection == Connection.CONNECTED -> R.string.release_confirm_connected
+        else -> R.string.release_confirm_away
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.release_title)) },
+        text = { Text(stringResource(body)) },
+        confirmButton = {
+            TextButton({ onDismiss(); onRelease() }) { Text(stringResource(R.string.release)) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** For reporting problems. Unknown until the first connection after the app starts. */
+@Composable
 private fun Details(state: TrackerState) {
-    val unknown = stringResource(R.string.unknown)
     Text(
-        stringResource(
-            R.string.details,
-            state.firmware ?: unknown, state.hardware ?: unknown, state.battery?.toString() ?: unknown,
-        ),
+        stringResource(R.string.details, state.firmware ?: return, state.hardware ?: return),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

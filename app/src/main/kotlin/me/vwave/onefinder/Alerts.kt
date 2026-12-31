@@ -19,6 +19,12 @@ import java.util.Date
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
+/** The alerts to switch on. Their channels carry the same names, so they are easy to find in system settings. */
+enum class Alert(val channel: String, val title: Int) {
+    FIND_PHONE("find_phone", R.string.find_phone_title),
+    LEFT_BEHIND("left_behind", R.string.left_behind_title),
+}
+
 /** The notifications the app can post, and the delayed job behind the left-behind one. */
 class Alerts(private val context: Context) {
     private val notifications = context.getSystemService(NotificationManager::class.java)
@@ -32,14 +38,14 @@ class Alerts(private val context: Context) {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         val findPhone = NotificationChannel(
-            FIND_PHONE, context.getString(R.string.channel_find_phone), NotificationManager.IMPORTANCE_HIGH,
+            Alert.FIND_PHONE.channel, context.getString(Alert.FIND_PHONE.title), NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), alarm)
             enableVibration(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         val leftBehind = NotificationChannel(
-            LEFT_BEHIND, context.getString(R.string.channel_left_behind), NotificationManager.IMPORTANCE_HIGH,
+            Alert.LEFT_BEHIND.channel, context.getString(Alert.LEFT_BEHIND.title), NotificationManager.IMPORTANCE_HIGH,
         )
         val savingPlace = NotificationChannel(
             SAVING_PLACE, context.getString(R.string.place_title), NotificationManager.IMPORTANCE_LOW,
@@ -47,10 +53,11 @@ class Alerts(private val context: Context) {
         notifications.createNotificationChannels(listOf(findPhone, leftBehind, savingPlace))
     }
 
-    /** False when notifications, or either of the two channels, are switched off in system settings. */
-    val allowed: Boolean
-        get() = notifications.areNotificationsEnabled() && listOf(FIND_PHONE, LEFT_BEHIND).none {
-            notifications.getNotificationChannel(it)?.importance == NotificationManager.IMPORTANCE_NONE
+    /** The alerts that system settings keep from showing, one by one or all together. */
+    val blocked: Set<Alert>
+        get() = Alert.entries.filterTo(mutableSetOf()) {
+            !notifications.areNotificationsEnabled() ||
+                notifications.getNotificationChannel(it.channel)?.importance == NotificationManager.IMPORTANCE_NONE
         }
 
     fun ringPhone() {
@@ -58,7 +65,7 @@ class Alerts(private val context: Context) {
         val stop = PendingIntent.getBroadcast(
             context, 0, Intent(context, StopRingingReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = builder(FIND_PHONE, R.string.notification_find_phone)
+        val notification = builder(Alert.FIND_PHONE.channel, R.string.notification_find_phone)
             .setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setTimeoutAfter(1.minutes.inWholeMilliseconds)
@@ -86,7 +93,7 @@ class Alerts(private val context: Context) {
 
     fun showLeftBehind(lastSeen: Long, hasPlace: Boolean) {
         val time = DateFormat.getTimeFormat(context).format(Date(lastSeen))
-        val notification = builder(LEFT_BEHIND, R.string.notification_left_behind)
+        val notification = builder(Alert.LEFT_BEHIND.channel, R.string.notification_left_behind)
             .setContentText(context.getString(R.string.notification_left_behind_body, time))
         if (hasPlace) {
             notification.addAction(
@@ -113,8 +120,6 @@ class Alerts(private val context: Context) {
 
     companion object {
         const val SAVING_PLACE_ID = 4
-        private const val FIND_PHONE = "find_phone"
-        private const val LEFT_BEHIND = "left_behind"
         private const val SAVING_PLACE = "saving_place"
         private const val FIND_PHONE_ID = 1
         private const val LEFT_BEHIND_ID = 2

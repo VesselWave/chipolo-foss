@@ -13,19 +13,27 @@
 
     <string name="tracker_name">Chipolo ONE</string>
     <string name="status_connected">Connected</string>
-    <string name="status_searching">Not nearby</string>
+    <string name="status_ringing">Ringing</string>
+    <string name="status_searching">Not connected</string>
+    <string name="hint_searching">Walk around with this phone. It connects by itself when the tracker is close.</string>
     <string name="status_bluetooth_off">Bluetooth is off</string>
+    <string name="turn_on_bluetooth">Turn on Bluetooth</string>
     <string name="status_no_permission">Nearby devices permission is off</string>
-    <string name="status_key_rejected">Paired with another app. Release it here, then pair it again.</string>
-    <string name="last_seen">Last seen %1$s</string>
+    <string name="hint_no_permission">One Finder needs it to reach the tracker.</string>
+    <string name="status_key_rejected">No longer paired with this phone</string>
+    <string name="hint_key_rejected">Release it, then pair it again to use it here.</string>
+    <string name="last_seen">Last seen: %1$s</string>
+    <string name="just_now">just now</string>
     <string name="fix_permission">Allow nearby devices</string>
     <string name="ring">Ring tracker</string>
     <string name="stop_ringing">Stop ringing</string>
+    <string name="sound_changing">One moment…</string>
+    <string name="sound_failed">The tracker did not respond. Move closer and try again.</string>
 
     <string name="find_phone_title">Double-press to ring this phone</string>
     <string name="find_phone_body">Rings at alarm volume, even on silent.</string>
     <string name="left_behind_title">Left-behind alert</string>
-    <string name="left_behind_body">Tells you about a minute after the tracker goes out of range.</string>
+    <string name="left_behind_body">Tells you a minute or two after the tracker goes out of range.</string>
     <string name="place_title">Remember where it was</string>
     <string name="place_body">Saves this phone\'s location when the tracker goes out of range.</string>
     <string name="place_explanation">One Finder saves where this phone is when the tracker connects or goes out of range. It keeps only the latest place, never sends it anywhere, and deletes it when you turn this off.\n\nThis mostly happens while the app is closed, so Android asks twice. Allow precise location first, then choose “%1$s”.</string>
@@ -42,16 +50,16 @@
     <string name="allow_location">Allow location</string>
     <string name="location_denied">Allow location in system settings to remember where the tracker was.</string>
     <string name="next">Continue</string>
-    <string name="alerts_blocked">Notifications are off in system settings, so these alerts cannot reach you.</string>
+    <string name="alerts_blocked">Notifications are off in system settings, so alerts cannot reach you.</string>
+    <string name="alert_blocked">“%1$s” is off in system settings, so it cannot reach you.</string>
     <string name="open_settings">Open settings</string>
-    <string name="notifications_denied">Allow notifications in system settings to use alerts.</string>
 
     <string name="release">Release tracker</string>
-    <string name="release_confirm_connected">The tracker will be free to pair with any app.</string>
-    <string name="release_confirm_fixed_key">One Finder will forget this tracker and disconnect. Its key stays with your Chipolo account.</string>
-    <string name="release_confirm_away">The tracker is not connected, so it keeps this pairing until you pair it again with a double-press.</string>
-    <string name="details">Firmware %1$s · Hardware %2$s · Battery reading %3$s</string>
-    <string name="unknown">–</string>
+    <string name="release_title">Release this tracker?</string>
+    <string name="release_confirm_connected">One Finder will forget the tracker and turn off its alerts. The tracker will be free to pair with any app.</string>
+    <string name="release_confirm_fixed_key">One Finder will forget the tracker and its key, and turn off its alerts. To pair it again you will need the same key, so make sure you still have it.</string>
+    <string name="release_confirm_away">One Finder will forget the tracker and turn off its alerts. To pair it again, double-press it when asked, or enter its key if you needed one before.</string>
+    <string name="details">Firmware %1$s · Hardware %2$s</string>
 
     <string name="error_locked">This tracker is locked to its owner. Remove it in the Chipolo app first, then pair it here.</string>
     <string name="error_fixed_key">This tracker only accepts the key that Chipolo keeps for it online. Type that key above, then try again.</string>
@@ -62,8 +70,6 @@
     <string name="error_connection">The tracker did not answer. Hold its button until it beeps (up to 30 seconds) to restart it, then double-press it and try again.</string>
     <string name="error_chooser">No tracker was chosen.</string>
 
-    <string name="channel_find_phone">Find my phone</string>
-    <string name="channel_left_behind">Left-behind alerts</string>
     <string name="notification_find_phone">Tracker is ringing this phone</string>
     <string name="notification_saving_place">Saving where the tracker was</string>
     <string name="notification_left_behind">Tracker left behind?</string>

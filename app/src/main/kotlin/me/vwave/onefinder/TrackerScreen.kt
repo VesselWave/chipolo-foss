@@ -109,7 +109,7 @@ fun TrackerScreen(
                             }
                         Connection.KEY_REJECTED -> MainButton(R.string.release, { releasing = true })
                     }
-                    if (state.soundFailed) Problem(R.string.sound_failed, onFix = null)
+                    if (state.soundFailed && state.connection == Connection.CONNECTED) Problem(R.string.sound_failed, onFix = null)
                     Spacer(Modifier.height(8.dp))
                     AlertToggle(R.string.find_phone_title, R.string.find_phone_body, settings.findPhone, onFindPhone)
                     AlertToggle(

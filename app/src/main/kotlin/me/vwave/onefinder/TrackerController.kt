@@ -183,7 +183,7 @@ class TrackerController(
             link.close()
             if (session != null) {
                 session = null
-                update { copy(sound = Sound.OFF, soundFailed = false) }
+                update { copy(sound = Sound.OFF) }
                 withContext(NonCancellable) {
                     store.setLastSeen(System.currentTimeMillis())
                     rememberPlace()
@@ -229,10 +229,13 @@ class TrackerController(
                 Log.w(TAG, "Could not change the sound", e)
                 false
             }
-            // A dropped link already reset the sound, and the screen shows the drop itself.
-            if (session !== current) return@launch
-            val now = if (on) Sound.ON else Sound.OFF
-            update { copy(sound = if (changed) now else before, soundFailed = !changed) }
+            val now = when {
+                session !== current -> Sound.OFF // The link dropped meanwhile.
+                changed -> if (on) Sound.ON else Sound.OFF
+                else -> before
+            }
+            // Outlasts a dropped link: a tracker still in range connects again before anyone notices.
+            update { copy(sound = now, soundFailed = !changed) }
         }
     }
 
@@ -322,6 +325,7 @@ class TrackerController(
         copy(
             blockedAlerts = alerts.blocked,
             placeAccess = places.access,
+            soundFailed = false, // Old news on a new visit.
             message = message.takeUnless { it == R.string.status_no_permission && hasBluetoothPermission() },
         )
     }

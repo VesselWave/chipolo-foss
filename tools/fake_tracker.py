@@ -18,6 +18,9 @@ While it runs, send it commands, one per line:
     press       double-press: rings the phone, or confirms a change of owner
     away, near  go out of range and come back
     battery N   report battery reading N
+    quiet       stop ringing by itself
+    slow N      take N seconds to answer ring and stop from now on (over 15 is too late for the app)
+    refuse      refuse ring and stop from now on ("accept" undoes it)
     lock        refuse new owners from now on
     status      report the state
 """
@@ -26,6 +29,7 @@ import asyncio
 import secrets
 import zlib
 
+from bumble.att import ATT_Error, ATT_UNLIKELY_ERROR_ERROR
 from bumble.core import UUID, AdvertisingData
 from bumble.device import Device
 from bumble.gatt import Characteristic, CharacteristicValue, Service
@@ -62,6 +66,8 @@ class FakeTracker:
         self.locked = False
         self.near = True
         self.battery = 180
+        self.sound_delay = 0
+        self.refuse_sound = False
         self.challenge = secrets.token_bytes(4)
         self.connection = None
         self.pressed = asyncio.Event()
@@ -160,6 +166,9 @@ class FakeTracker:
         for handle, value in records(data):
             print(f"control {handle:#04x} = {value.hex()}", flush=True)
             if handle == SOUND:
+                await asyncio.sleep(self.sound_delay)
+                if self.refuse_sound:
+                    raise ATT_Error(ATT_UNLIKELY_ERROR_ERROR)
                 await self.notify_status(SOUND_STARTED if value[0] else SOUND_ENDED)
             elif handle == READ:
                 await self.notify_control(hlv(FIRMWARE, b"1.4.2") + hlv(HARDWARE, b"D10"))
@@ -182,12 +191,18 @@ class FakeTracker:
             case ["battery", reading]:
                 self.battery = int(reading)
                 await self.notify_control(hlv(BATTERY, bytes([self.battery])))
+            case ["quiet"]:
+                await self.notify_status(SOUND_ENDED)
+            case ["slow", seconds]:
+                self.sound_delay = float(seconds)
+            case ["refuse" | "accept" as answer]:
+                self.refuse_sound = answer == "refuse"
             case ["lock"]:
                 self.locked = True
             case ["status"]:
                 pass
             case _:
-                return "unknown command: press, away, near, battery N, lock, status"
+                return "unknown command: press, away, near, battery N, quiet, slow N, refuse, accept, lock, status"
         owner = "owned" if self.key else "unowned"
         return f"{'near' if self.near else 'away'}, {'connected' if self.connection else 'not connected'}, {owner}"
 

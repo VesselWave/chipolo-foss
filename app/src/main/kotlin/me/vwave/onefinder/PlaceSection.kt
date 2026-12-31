@@ -1,5 +1,7 @@
 package me.vwave.onefinder
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -10,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import kotlin.math.roundToInt
@@ -33,12 +36,16 @@ internal fun LastPlace(place: Place?, lastSeen: Long?, onShowPlace: (Place) -> U
     OutlinedButton({ onShowPlace(place) }) { Text(stringResource(R.string.show_place)) }
 }
 
+/** A dialog cuts off text that does not fit, such as at the largest font size, unless it scrolls. */
+@Composable
+private fun ScrollingText(text: String) = Text(text, Modifier.verticalScroll(rememberScrollState()))
+
 /** The way left to allow location once Android has stopped asking. */
 @Composable
 internal fun AllowInSettings(onOpen: () -> Unit, onClose: () -> Unit) = AlertDialog(
     onDismissRequest = onClose,
     title = { Text(stringResource(R.string.allow_in_settings)) },
-    text = { Text(stringResource(R.string.allow_in_settings_body, allTheTimeLabel())) },
+    text = { ScrollingText(stringResource(R.string.allow_in_settings_body, allTheTimeLabel())) },
     confirmButton = { TextButton(onOpen) { Text(stringResource(R.string.open_settings)) } },
     dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
 )
@@ -52,7 +59,7 @@ private fun allTheTimeLabel() = LocalContext.current.packageManager.backgroundPe
 internal fun NoMapsApp(coordinates: String, onCopy: () -> Unit, onClose: () -> Unit) = AlertDialog(
     onDismissRequest = onClose,
     title = { Text(stringResource(R.string.no_maps_app)) },
-    text = { Text(stringResource(R.string.no_maps_app_body, coordinates)) },
+    text = { ScrollingText(stringResource(R.string.no_maps_app_body, coordinates)) },
     confirmButton = { TextButton({ onCopy(); onClose() }) { Text(stringResource(R.string.copy)) } },
     dismissButton = { TextButton(onClose) { Text(stringResource(R.string.close)) } },
 )
@@ -85,7 +92,7 @@ internal fun PlaceToggle(
     AlertDialog(
         onDismissRequest = { explaining = false },
         title = { Text(stringResource(R.string.place_title)) },
-        text = { Text(stringResource(R.string.place_explanation, allTheTime)) },
+        text = { ScrollingText(stringResource(R.string.place_explanation, allTheTime)) },
         confirmButton = {
             TextButton({ explaining = false; onChange(true) }) { Text(stringResource(R.string.next)) }
         },

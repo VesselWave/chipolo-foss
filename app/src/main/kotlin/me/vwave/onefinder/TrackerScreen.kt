@@ -266,7 +266,7 @@ private fun ReleaseDialog(state: TrackerState, onDismiss: () -> Unit, onRelease:
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.release_title)) },
-        text = { Text(stringResource(body)) },
+        text = { ScrollingText(stringResource(body)) },
         confirmButton = {
             TextButton({ onDismiss(); onRelease() }) { Text(stringResource(R.string.release)) }
         },

@@ -38,7 +38,7 @@ internal fun LastPlace(place: Place?, lastSeen: Long?, onShowPlace: (Place) -> U
 
 /** A dialog cuts off text that does not fit, such as at the largest font size, unless it scrolls. */
 @Composable
-private fun ScrollingText(text: String) = Text(text, Modifier.verticalScroll(rememberScrollState()))
+internal fun ScrollingText(text: String) = Text(text, Modifier.verticalScroll(rememberScrollState()))
 
 /** The way left to allow location once Android has stopped asking. */
 @Composable

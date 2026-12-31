@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -81,6 +82,8 @@ fun TrackerScreen(
     val paired by pairedFlow.collectAsStateWithLifecycle(Paired.LOADING)
     // Kept here so it survives the permission prompt and the system's tracker picker.
     var key by rememberSaveable { mutableStateOf("") }
+    // Otherwise the key would be back in its field after a release that promised to forget it.
+    LaunchedEffect(paired) { if (paired == Paired.YES) key = "" }
     var releasing by rememberSaveable { mutableStateOf(false) }
 
     // Includes the keyboard, so the button below the key field can be scrolled above it.

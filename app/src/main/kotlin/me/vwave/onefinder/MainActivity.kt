@@ -242,6 +242,7 @@ class MainActivity : ComponentActivity() {
                 val advert = associationInfo.associatedDevice?.bleDevice
                 if (advert != null) controller.pair(associationInfo, advert, typedKey)
                 else controller.showMessage(R.string.error_chooser)
+                typedKey = ""
             }
 
             override fun onFailure(error: CharSequence?) = controller.showMessage(R.string.error_chooser)

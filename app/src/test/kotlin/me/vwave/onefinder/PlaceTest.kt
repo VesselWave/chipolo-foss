@@ -12,9 +12,9 @@ class PlaceTest {
     @Test
     fun `belongs to the tracker only around the time it was seen`() {
         assertTrue(place.matches(seen = 1_000_000))
-        assertTrue(place.matches(seen = 1_000_000 - 60_000))
-        assertFalse("the phone moved on", place.matches(seen = 1_000_000 - 60_001))
-        assertFalse("from an earlier visit", place.matches(seen = 1_000_000 + 60_001))
+        assertTrue(place.matches(seen = 1_000_000 - 30_000))
+        assertFalse("the phone moved on", place.matches(seen = 1_000_000 - 30_001))
+        assertFalse("from an earlier visit", place.matches(seen = 1_000_000 + 30_001))
     }
 
     @Test

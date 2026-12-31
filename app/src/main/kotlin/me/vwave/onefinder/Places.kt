@@ -18,12 +18,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.abs
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /** Where this phone was at [time]. [accuracy] is the likely error in meters. */
 data class Place(val latitude: Double, val longitude: Double, val accuracy: Float, val time: Long) {
-    /** A position measured long before or after the tracker was seen says nothing about the tracker. */
+    /**
+     * Whether the phone was still about here when it had the tracker. Android may reuse a position
+     * up to 30 seconds old, and a walk of a minute already makes the accuracy a false promise.
+     */
     fun matches(seen: Long) = abs(time - seen) <= MATCH.inWholeMilliseconds
 
     /** Puts a named pin on the map. The plain coordinates are for apps that ignore the query. */
@@ -32,7 +34,7 @@ data class Place(val latitude: Double, val longitude: Double, val accuracy: Floa
     val coordinates: String get() = "%.6f,%.6f".format(Locale.ROOT, latitude, longitude)
 
     private companion object {
-        val MATCH = 1.minutes
+        val MATCH = 30.seconds
     }
 }
 
@@ -53,11 +55,11 @@ class Places(private val context: Context) {
         }
 
     /**
-     * Has [RememberPlaceService] save the current place. Returns false when Android refuses to start
-     * it, as it does without "all the time" access.
+     * Has [RememberPlaceService] save the current place. Returns false when Android would not let it
+     * run: without "all the time" access or with location off, starting it crashes the app.
      */
     fun startSaving(): Boolean {
-        if (!has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) return false
+        if (access != PlaceAccess.ALLOWED && access != PlaceAccess.APPROXIMATE) return false
         return try {
             context.startForegroundService(Intent(context, RememberPlaceService::class.java))
             true

@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +52,7 @@ enum class PairingStep { CONNECTING, WAITING_FOR_PRESS, PAIRED }
 data class TrackerState(
     val connection: Connection = Connection.SEARCHING,
     val pairing: PairingStep? = null,
+    /** A problem with pairing or access. The pairing screen shows it, and the paired screen shows its status instead. */
     val message: Int? = null,
     val sound: Sound = Sound.OFF,
     val soundFailed: Boolean = false,
@@ -108,6 +110,13 @@ class TrackerController(
         }
         context.registerReceiver(
             bluetoothChanges, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), Context.RECEIVER_NOT_EXPORTED,
+        )
+        // Location can be switched off from the notification shade, without leaving the screen.
+        val locationChanges = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = refreshAccess()
+        }
+        context.registerReceiver(
+            locationChanges, IntentFilter(LocationManager.MODE_CHANGED_ACTION), Context.RECEIVER_NOT_EXPORTED,
         )
     }
 
@@ -363,6 +372,8 @@ class TrackerController(
         if (exclusiveJob?.isActive == true) return
         exclusiveJob = scope.launch {
             val tracker = store.tracker.first() ?: return@launch
+            // Losing the link must not look up a place that nobody will need.
+            store.setRememberPlace(false)
             try {
                 session?.release()
             } catch (e: IOException) {

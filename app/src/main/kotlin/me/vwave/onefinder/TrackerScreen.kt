@@ -133,19 +133,9 @@ fun TrackerScreen(
                     if (releasing) ReleaseDialog(state, { releasing = false }, controller::release)
                 }
             }
-            // PairPrompt shows it itself, next to its button.
-            if (paired == Paired.YES) {
-                state.message?.takeUnless { it in SHOWN_AS_STATUS }
-                    ?.let { Problem(it, onOpenSettings.takeIf { _ -> it in FIXED_IN_SETTINGS }) }
-            }
         }
     }
 }
-
-internal val FIXED_IN_SETTINGS = setOf(R.string.error_no_permission, R.string.location_denied)
-
-/** With a paired tracker, its status and main button already say these. */
-private val SHOWN_AS_STATUS = setOf(R.string.error_no_permission, R.string.error_bluetooth_off)
 
 @Composable
 internal fun Problem(message: Int, onFix: (() -> Unit)?, fix: Int = R.string.open_settings) =

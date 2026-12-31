@@ -63,7 +63,7 @@ internal fun PairPrompt(
     val problem = remember { BringIntoViewRequester() }
     LaunchedEffect(message) { if (message != null) problem.bringIntoView() }
     Column(Modifier.bringIntoViewRequester(problem), Arrangement.spacedBy(16.dp)) {
-        message?.let { Problem(it, onOpenSettings.takeIf { _ -> it in FIXED_IN_SETTINGS }) }
+        message?.let { Problem(it, onOpenSettings.takeIf { _ -> it == R.string.error_no_permission }) }
         Button({ onPair(key) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
             Text(stringResource(R.string.pair_action))
         }

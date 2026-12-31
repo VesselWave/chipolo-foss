@@ -12,6 +12,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.IntentSender
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelUuid
@@ -24,6 +25,9 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestMultiple
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
@@ -46,13 +50,18 @@ class MainActivity : ComponentActivity() {
 
     private val notificationPermission = registerForActivityResult(RequestPermission()) { controller.refreshAccess() }
 
+    /** A refusal leaves the setting as it was. */
     private val locationPermission = registerForActivityResult(RequestMultiplePermissions()) { granted ->
+        val wasDenied = controller.state.value.placeAccess == PlaceAccess.DENIED
         controller.refreshAccess()
-        if (granted.values.none { it }) {
-            controller.showMessage(R.string.location_denied)
-        } else {
-            controller.setRememberPlace(true)
-            allowPlacesInBackground()
+        val allowed = granted.values.any { it }
+        // Android does not record choosing approximate location as a refusal of the precise one.
+        val answered = wasDenied && allowed
+        settingsNeeded = !answered && isSilenced(Manifest.permission.ACCESS_FINE_LOCATION)
+        if (!allowed) return@registerForActivityResult
+        controller.setRememberPlace(true)
+        if (!settingsNeeded) {
+            launchLocation(Manifest.permission.ACCESS_BACKGROUND_LOCATION) { backgroundLocationPermission.launch(it) }
         }
     }
 
@@ -61,8 +70,17 @@ class MainActivity : ComponentActivity() {
         controller.refreshAccess()
         // Tries again to save the current place, which the trip to system settings can interrupt.
         controller.setRememberPlace(true)
+        settingsNeeded = isSilenced(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
     }
 
+    /** Whether Android had stopped showing the latest location prompt, or had never shown it. */
+    private var promptUnlikely = false
+
+    /** Shows how to allow location in system settings, because Android did not ask. */
+    private var settingsNeeded by mutableStateOf(false)
+
+    /** Coordinates to show because no app could open them. */
+    private var withoutMap by mutableStateOf<String?>(null)
     private var pairAfterPermission = false
     private var typedKey = ""
 
@@ -71,6 +89,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState != null) {
             pairAfterPermission = savedInstanceState.getBoolean(STATE_PAIR_AFTER_PERMISSION, false)
             typedKey = savedInstanceState.getString(STATE_TYPED_KEY, "")
+            withoutMap = savedInstanceState.getString(STATE_WITHOUT_MAP)
+            settingsNeeded = savedInstanceState.getBoolean(STATE_SETTINGS_NEEDED, false)
         }
         enableEdgeToEdge()
         setContent {
@@ -93,9 +113,25 @@ class MainActivity : ComponentActivity() {
                     onOpenLocationSettings = { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
                     onShowPlace = ::showPlace,
                 )
+                if (settingsNeeded) {
+                    AllowInSettings(
+                        onOpen = {
+                            settingsNeeded = false
+                            // On even if nothing changes there: the screen then says what is missing.
+                            controller.setRememberPlace(true)
+                            openAppSettings()
+                        },
+                        onClose = { settingsNeeded = false },
+                    )
+                }
+                withoutMap?.let { coordinates ->
+                    NoMapsApp(coordinates, onCopy = { copy(coordinates) }, onClose = { withoutMap = null })
+                }
             }
         }
-        if (savedInstanceState == null) handle(intent)
+        // Opening the app from the recent apps repeats the alert's intent, long after the tap on it.
+        val repeated = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !repeated) handle(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -112,6 +148,8 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_PAIR_AFTER_PERMISSION, pairAfterPermission)
         outState.putString(STATE_TYPED_KEY, typedKey)
+        outState.putString(STATE_WITHOUT_MAP, withoutMap)
+        outState.putBoolean(STATE_SETTINGS_NEEDED, settingsNeeded)
     }
 
     /** Not onStart, which Android skips when the app was only covered for a moment, such as by a notification. */
@@ -159,14 +197,24 @@ class MainActivity : ComponentActivity() {
     private fun setRememberPlace(on: Boolean) {
         controller.showMessage(null)
         if (!on) controller.setRememberPlace(false)
-        else locationPermission.launch(
-            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
-        )
+        else launchLocation(Manifest.permission.ACCESS_FINE_LOCATION) {
+            locationPermission.launch(arrayOf(it, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
     }
 
-    /** Returns at once when it is already allowed, and otherwise opens the page in system settings. */
-    private fun allowPlacesInBackground() =
-        backgroundLocationPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    private fun launchLocation(permission: String, launch: (String) -> Unit) {
+        promptUnlikely = !shouldShowRequestPermissionRationale(permission)
+        launch(permission)
+    }
+
+    /**
+     * True when Android refused [permission] without asking, as it does after two refusals. The
+     * first refusal turns the rationale on, so it is off before and after only without an answer.
+     * Closing the very first prompt looks the same, so this may offer settings but not open them.
+     */
+    private fun isSilenced(permission: String) = promptUnlikely &&
+        checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED &&
+        !shouldShowRequestPermissionRationale(permission)
 
     private fun showPlace(place: Place) {
         controller.showMessage(null)
@@ -174,11 +222,12 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri.toUri()))
         } catch (_: ActivityNotFoundException) {
-            val coordinates = ClipData.newPlainText(getString(R.string.tracker_name), place.coordinates)
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(coordinates)
-            controller.showMessage(R.string.no_maps_app)
+            withoutMap = place.coordinates
         }
     }
+
+    private fun copy(coordinates: String) = getSystemService(ClipboardManager::class.java)
+        .setPrimaryClip(ClipData.newPlainText(getString(R.string.tracker_name), coordinates))
 
     /** The system scans and shows the picker, so the app only learns about the tracker you choose. */
     private fun chooseTracker() {
@@ -206,5 +255,7 @@ class MainActivity : ComponentActivity() {
         private const val CHIPOLO_SERVICE = 0xFE65
         private const val STATE_PAIR_AFTER_PERMISSION = "pair_after_permission"
         private const val STATE_TYPED_KEY = "typed_key"
+        private const val STATE_WITHOUT_MAP = "without_map"
+        private const val STATE_SETTINGS_NEEDED = "settings_needed"
     }
 }
